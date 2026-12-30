@@ -1,0 +1,263 @@
+"use server";
+
+import { and, eq, sql } from "drizzle-orm";
+import type { PgColumn, PgTable } from "drizzle-orm/pg-core";
+import { revalidatePath } from "next/cache";
+import { cookies, headers } from "next/headers";
+import { redirect } from "next/navigation";
+import { getDb } from "@/db";
+import * as schema from "@/db/schema";
+import { requireAuth } from "@/lib/auth";
+import { getToday } from "@/lib/config";
+import { addDays } from "@/lib/dates";
+import { POINTS } from "@/lib/game";
+import { parseField } from "@/lib/parse";
+import { RESOURCES, type Field, type ResourceName } from "@/lib/resources";
+import { createToken, safeEqual, SESSION_COOKIE, SESSION_MAX_AGE } from "@/lib/session";
+
+export type ActionResult = { error?: string };
+
+const refresh = () => revalidatePath("/", "layout");
+
+function cleanId(id: unknown): number {
+  if (!Number.isSafeInteger(id) || (id as number) < 1) throw new Error("Invalid id");
+  return id as number;
+}
+
+function cleanText(value: unknown, max = 200): string {
+  return typeof value === "string" ? value.trim().slice(0, max) : "";
+}
+
+/* ---------- Auth ---------- */
+
+async function countAttempt(key: string): Promise<number> {
+  const db = await getDb();
+  const [row] = await db
+    .insert(schema.settings)
+    .values({ key, value: "1" })
+    .onConflictDoUpdate({ target: schema.settings.key, set: { value: sql`(${schema.settings.value}::int + 1)::text` } })
+    .returning();
+  return Number(row.value);
+}
+
+const digest = async (value: string) =>
+  Buffer.from(await crypto.subtle.digest("SHA-256", new TextEncoder().encode(value))).toString("hex");
+
+export async function login(_previous: ActionResult, formData: FormData): Promise<ActionResult> {
+  const password = process.env.APP_PASSWORD;
+  if (!password || (process.env.AUTH_SECRET?.length ?? 0) < 16) {
+    return { error: "Set APP_PASSWORD and AUTH_SECRET (16+ characters) in your environment first." };
+  }
+
+  // At most 5 tries per address, and 30 in total, every 15 minutes.
+  const head = await headers();
+  const ip = head.get("x-forwarded-for")?.split(",")[0].trim() || "local";
+  const window = Math.floor(Date.now() / (15 * 60_000));
+  const ipKey = `login:${window}:${ip.slice(0, 64)}`;
+  if ((await countAttempt(ipKey)) > 5 || (await countAttempt(`login:${window}:all`)) > 30) {
+    return { error: "Too many attempts. Try again in 15 minutes." };
+  }
+
+  const given = String(formData.get("password") ?? "");
+  if (!safeEqual(await digest(given), await digest(password))) return { error: "That PIN is not right." };
+
+  const db = await getDb();
+  await db.delete(schema.settings).where(sql`${schema.settings.key} like 'login:%'`);
+  (await cookies()).set(SESSION_COOKIE, await createToken(), {
+    httpOnly: true,
+    sameSite: "lax",
+    secure: head.get("x-forwarded-proto")?.startsWith("https") ?? false,
+    path: "/",
+    maxAge: SESSION_MAX_AGE,
+  });
+  redirect("/");
+}
+
+export async function logout() {
+  (await cookies()).delete(SESSION_COOKIE);
+  redirect("/login");
+}
+
+/* ---------- Generic records (journal, goals, money, …) ---------- */
+
+type AnyTable = PgTable & { id: PgColumn };
+
+const TABLES: Record<ResourceName, AnyTable> = {
+  journal: schema.journal,
+  goals: schema.goals,
+  content: schema.content,
+  transactions: schema.transactions,
+  healthLogs: schema.healthLogs,
+  reviews: schema.reviews,
+  events: schema.events,
+  monthPlans: schema.monthPlans,
+  visionItems: schema.visionItems,
+};
+
+/** Resources with one row per date/month: adding again fills in the existing row. */
+const UNIQUE: Partial<Record<ResourceName, string>> = { healthLogs: "date", reviews: "month", monthPlans: "month" };
+
+function resourceFor(name: unknown) {
+  if (typeof name !== "string" || !Object.hasOwn(RESOURCES, name)) throw new Error("Unknown resource");
+  const key = name as ResourceName;
+  return { key, table: TABLES[key], fields: RESOURCES[key].fields as Field[] };
+}
+
+export async function saveRecord(resource: ResourceName, id: number | null, formData: FormData): Promise<ActionResult> {
+  await requireAuth();
+  const { key, table, fields } = resourceFor(resource);
+
+  const values: Record<string, string | number | null> = {};
+  try {
+    for (const field of fields) values[field.name] = parseField(field, formData.get(field.name));
+  } catch (error) {
+    return { error: (error as Error).message };
+  }
+  if (key === "goals") values.progress ??= 0;
+
+  const db = await getDb();
+  try {
+    if (id !== null) {
+      await db.update(table).set(values).where(eq(table.id, cleanId(id)));
+    } else {
+      const unique = UNIQUE[key];
+      const insert = db.insert(table).values(values);
+      if (unique) {
+        const filled = Object.fromEntries(Object.entries(values).filter(([, v]) => v !== "" && v !== null));
+        const target = (table as unknown as Record<string, PgColumn>)[unique];
+        await insert.onConflictDoUpdate({ target, set: filled });
+      } else {
+        await insert;
+      }
+    }
+  } catch (error) {
+    console.error(error);
+    return { error: UNIQUE[key] ? `Could not save. Is there already a ${RESOURCES[key].noun} for that ${UNIQUE[key]}?` : "Could not save." };
+  }
+
+  if (key === "reviews" && ["wins", "challenges", "lessons", "letGo", "nextFocus"].some((f) => values[f])) {
+    await db
+      .insert(schema.pointEvents)
+      .values({ source: `review:${values.month}`, points: POINTS.review, date: await getToday() })
+      .onConflictDoNothing();
+  }
+  refresh();
+  return {};
+}
+
+export async function deleteRecord(resource: ResourceName, id: number) {
+  await requireAuth();
+  const { table } = resourceFor(resource);
+  const db = await getDb();
+  await db.delete(table).where(eq(table.id, cleanId(id)));
+  refresh();
+}
+
+/* ---------- Tasks ---------- */
+
+export async function addTask(title: string, when: "today" | "tomorrow", priority = false) {
+  await requireAuth();
+  const name = cleanText(title);
+  if (!name) return;
+  const db = await getDb();
+  const today = await getToday();
+  const dueDate = when === "tomorrow" ? addDays(today, 1) : today;
+  await db.transaction(async (tx) => {
+    if (priority) {
+      // Only one open priority at a time; the old one stays as a normal task.
+      await tx.update(schema.tasks).set({ isPriority: false }).where(and(eq(schema.tasks.isPriority, true), eq(schema.tasks.done, false)));
+    }
+    await tx.insert(schema.tasks).values({ title: name, dueDate, isPriority: priority });
+  });
+  refresh();
+}
+
+export async function toggleTask(id: number, done: boolean) {
+  await requireAuth();
+  const db = await getDb();
+  const today = await getToday();
+  const [task] = await db
+    .update(schema.tasks)
+    .set({ done: done === true, doneDate: done === true ? today : null })
+    .where(eq(schema.tasks.id, cleanId(id)))
+    .returning();
+  if (!task) return;
+  const source = `task:${task.id}`;
+  if (task.done) {
+    await db
+      .insert(schema.pointEvents)
+      .values({ source, points: task.isPriority ? POINTS.priority : POINTS.task, date: today })
+      .onConflictDoNothing();
+  } else {
+    await db.delete(schema.pointEvents).where(eq(schema.pointEvents.source, source));
+  }
+  refresh();
+}
+
+export async function renameTask(id: number, title: string) {
+  await requireAuth();
+  const name = cleanText(title);
+  if (!name) return;
+  const db = await getDb();
+  await db.update(schema.tasks).set({ title: name }).where(eq(schema.tasks.id, cleanId(id)));
+  refresh();
+}
+
+/** Points already earned are kept. */
+export async function deleteTask(id: number) {
+  await requireAuth();
+  const db = await getDb();
+  await db.delete(schema.tasks).where(eq(schema.tasks.id, cleanId(id)));
+  refresh();
+}
+
+/* ---------- Habits ---------- */
+
+export async function toggleHabit(id: number, done: boolean) {
+  await requireAuth();
+  const habitId = cleanId(id);
+  const db = await getDb();
+  const date = await getToday();
+  const source = `habit:${habitId}:${date}`;
+  await db.transaction(async (tx) => {
+    if (done === true) {
+      await tx.insert(schema.habitLogs).values({ habitId, date }).onConflictDoNothing();
+      await tx.insert(schema.pointEvents).values({ source, points: POINTS.habit, date }).onConflictDoNothing();
+    } else {
+      await tx.delete(schema.habitLogs).where(and(eq(schema.habitLogs.habitId, habitId), eq(schema.habitLogs.date, date)));
+      await tx.delete(schema.pointEvents).where(eq(schema.pointEvents.source, source));
+    }
+  });
+  refresh();
+}
+
+export async function saveHabit(id: number | null, name: string) {
+  await requireAuth();
+  const value = cleanText(name, 80);
+  if (!value) return;
+  const db = await getDb();
+  if (id === null) await db.insert(schema.habits).values({ name: value });
+  else await db.update(schema.habits).set({ name: value }).where(eq(schema.habits.id, cleanId(id)));
+  refresh();
+}
+
+export async function deleteHabit(id: number) {
+  await requireAuth();
+  const db = await getDb();
+  await db.delete(schema.habits).where(eq(schema.habits.id, cleanId(id)));
+  refresh();
+}
+
+/* ---------- Yearly word ---------- */
+
+export async function setWord(word: string) {
+  await requireAuth();
+  const value = cleanText(word, 30);
+  if (!value) return;
+  const db = await getDb();
+  await db
+    .insert(schema.settings)
+    .values({ key: "word", value })
+    .onConflictDoUpdate({ target: schema.settings.key, set: { value } });
+  refresh();
+}

@@ -1,0 +1,38 @@
+@import "tailwindcss";
+
+@custom-variant dark (&:where(.dark, .dark *));
+
+:root { color-scheme: light; }
+:root.dark { color-scheme: dark; }
+
+body {
+  min-height: 100dvh;
+  background: #f5f4f8 radial-gradient(60rem 40rem at 100% 0%, #ede9fe 0%, transparent 60%) fixed;
+  color: #27243a;
+  -webkit-tap-highlight-color: transparent;
+}
+.dark body {
+  background: #12111c radial-gradient(60rem 40rem at 100% 0%, #221d3d 0%, transparent 60%) fixed;
+  color: #e8e6f3;
+}
+
+@layer components {
+  .card {
+    @apply min-w-0 rounded-3xl border border-white/80 bg-white/70 p-4 shadow-sm shadow-violet-900/5 backdrop-blur-xl sm:p-5 dark:border-white/10 dark:bg-white/5;
+  }
+  .card-title { @apply text-sm font-semibold uppercase tracking-wide text-violet-700 dark:text-violet-300; }
+  /* 16px text stops iOS from zooming when an input is focused. */
+  .input {
+    @apply min-h-11 w-full min-w-0 max-w-full rounded-2xl border border-slate-200 bg-white/90 px-3 py-2 text-base outline-none focus:border-violet-400 focus:ring-2 focus:ring-violet-300/50 dark:border-white/10 dark:bg-slate-900/60;
+  }
+  input[type="date"].input, input[type="month"].input, input[type="time"].input { -webkit-appearance: none; appearance: none; display: block; }
+  .btn {
+    @apply inline-flex min-h-11 shrink-0 cursor-pointer items-center justify-center gap-1.5 rounded-2xl bg-violet-600 px-4 text-sm font-semibold text-white transition hover:bg-violet-700 disabled:cursor-default disabled:opacity-50;
+  }
+  .btn-soft { @apply bg-violet-100 text-violet-800 hover:bg-violet-200 dark:bg-white/10 dark:text-violet-200 dark:hover:bg-white/20; }
+  .icon-btn {
+    @apply inline-flex size-10 shrink-0 cursor-pointer items-center justify-center rounded-xl text-slate-500 hover:bg-violet-100 hover:text-violet-700 dark:text-slate-400 dark:hover:bg-white/10 dark:hover:text-violet-200;
+  }
+  .chip { @apply rounded-full bg-violet-100 px-2.5 py-0.5 text-xs font-medium text-violet-800 dark:bg-violet-400/15 dark:text-violet-200; }
+  .muted { @apply text-sm text-slate-500 dark:text-slate-400; }
+}
