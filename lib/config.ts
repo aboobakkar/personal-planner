@@ -3,7 +3,7 @@ import { cookies } from "next/headers";
 import { todayIn } from "./dates";
 
 export const PLANNER_YEAR = 2027;
-export const NAME = process.env.APP_NAME_GREETING || "Abubakar";
+export const NAME = process.env.APP_NAME_GREETING || "ABOOBAKKAR";
 export const CURRENCY = process.env.APP_CURRENCY || "INR";
 
 /** The browser stores its time zone in a cookie; servers (Vercel) otherwise run in UTC. */
