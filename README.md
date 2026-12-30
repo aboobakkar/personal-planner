@@ -12,19 +12,23 @@ npm run dev              # http://localhost:3000
 ```
 
 With `DATABASE_URL` empty, the app uses an embedded Postgres in `.data/` and creates the tables and
-starter habits on first use. To run the setup by hand: `npm run db:setup` (stop the dev server first).
+starter habits on first use.
+
+When `DATABASE_URL` is set (as after `neon env pull`), **local runs use that database**. Run
+`npm run db:setup` after changing the schema. With the embedded database, stop the dev server before running it.
 
 ## Deploy to Vercel
 
-1. Create a free database on [Neon](https://neon.tech) or [Supabase](https://supabase.com) and copy its
-   **pooled** connection string.
+1. This project is linked to a Neon project (`neon.ts`, `.neon`). `neon env pull` writes the connection
+   strings into `.env`. Another Postgres (such as Supabase) works too.
 2. Push this folder to a GitHub repository and import it in Vercel (or run `npx vercel`).
 3. Add environment variables in Vercel:
-   - `DATABASE_URL`
+   - `DATABASE_URL` (pooled) and `DATABASE_URL_UNPOOLED` (direct, used for migrations)
    - `APP_PASSWORD` (use a long one: the site is on the public internet)
    - `AUTH_SECRET` (`openssl rand -hex 32`)
    - optional: `APP_TIMEZONE`, `APP_CURRENCY`, `APP_NAME_GREETING`
-4. Deploy. The `vercel-build` script creates the tables and then builds.
+4. Set the Vercel function region next to the database (Singapore, `sin1`, for this Neon project).
+5. Deploy. The `vercel-build` script creates the tables and then builds.
 
 Preview deployments use whatever `DATABASE_URL` you give them, so give them a separate database or none.
 

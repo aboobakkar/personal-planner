@@ -24,19 +24,32 @@ export async function seed(db: Database) {
 }
 
 /**
- * With DATABASE_URL: any Postgres (Neon, Supabase, local).
- * Without it: an embedded Postgres (PGlite) stored in .data/, migrated and seeded automatically.
+ * With a URL: any Postgres (Neon, Supabase, local) through node-postgres.
+ * Without one: an embedded Postgres (PGlite) stored in .data/, migrated and seeded automatically.
  */
-export async function connect(): Promise<{ db: Database; close: () => Promise<void>; migrate: () => Promise<void> }> {
-  const url = process.env.DATABASE_URL;
+export async function connect(
+  url = process.env.DATABASE_URL,
+): Promise<{ db: Database; close: () => Promise<void>; migrate: () => Promise<void> }> {
   if (url) {
-    const { default: postgres } = await import("postgres");
-    const { drizzle } = await import("drizzle-orm/postgres-js");
-    const { migrate } = await import("drizzle-orm/postgres-js/migrator");
-    // prepare: false is required by transaction poolers (Supabase / Neon pooled URLs).
-    const client = postgres(url, { prepare: false, max: 3, onnotice: () => {} });
-    const db = drizzle(client, { schema });
-    return { db, close: () => client.end(), migrate: () => migrate(db, { migrationsFolder }) };
+    const { Pool } = await import("pg");
+    const { attachDatabasePool } = await import("@vercel/functions");
+    const { drizzle } = await import("drizzle-orm/node-postgres");
+    const { migrate } = await import("drizzle-orm/node-postgres/migrator");
+    const pool = new Pool({
+      // pg already treats "require" as "verify-full"; saying so avoids its deprecation warning.
+      connectionString: url.replace("sslmode=require", "sslmode=verify-full"),
+      enableChannelBinding: true,
+      max: 5,
+      idleTimeoutMillis: 5_000,
+      // Leaves time for a suspended Neon compute to wake up.
+      connectionTimeoutMillis: 15_000,
+    });
+    // An idle connection the server drops must not crash the process.
+    pool.on("error", (error) => console.error("Database pool:", error.message));
+    // Lets Vercel Fluid compute close idle connections before suspending the function.
+    attachDatabasePool(pool);
+    const db = drizzle(pool, { schema });
+    return { db, close: () => pool.end(), migrate: () => migrate(db, { migrationsFolder }) };
   }
 
   if (process.env.VERCEL) {

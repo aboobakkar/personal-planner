@@ -8,11 +8,13 @@ async function main() {
     console.log("DATABASE_URL not set; skipping database setup.");
     return;
   }
-  const { db, migrate, close } = await connect();
+  // Migrations need a direct connection, not the pooled one (Neon sets DATABASE_URL_UNPOOLED).
+  const url = process.env.DATABASE_URL_UNPOOLED || process.env.DATABASE_URL;
+  const { db, migrate, close } = await connect(url);
   await migrate();
   await seed(db);
   await close();
-  console.log(`Database ready (${process.env.DATABASE_URL ? "DATABASE_URL" : "embedded .data/pglite"}).`);
+  console.log(`Database ready (${url ? new URL(url).hostname : "embedded .data/pglite"}).`);
 }
 
 main().catch((error) => {
