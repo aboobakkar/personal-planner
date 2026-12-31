@@ -42,6 +42,7 @@ export function RecordForm({
   onDone,
   submitLabel,
   options = {},
+  stacked = false,
 }: {
   resource: ResourceName;
   row?: Row;
@@ -49,6 +50,8 @@ export function RecordForm({
   onDone?: () => void;
   submitLabel?: string;
   options?: Options;
+  /** One column, for narrow containers. */
+  stacked?: boolean;
 }) {
   const [pending, start] = useTransition();
   const [message, setMessage] = useState<{ error: boolean; text: string }>();
@@ -56,7 +59,7 @@ export function RecordForm({
 
   return (
     <form
-      className="grid grid-cols-1 gap-3 sm:grid-cols-2"
+      className={stacked ? "flex flex-col gap-3" : "grid grid-cols-1 gap-3 sm:grid-cols-2"}
       onSubmit={(event) => {
         event.preventDefault();
         const form = event.currentTarget;

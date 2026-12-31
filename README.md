@@ -49,6 +49,8 @@ The app needs a connection; offline it shows a short notice and stores no planne
 - **Goals:** progress is the share of sub-tasks done. A goal without sub-tasks is simply checked off or not.
 - **Settings:** dropdown lists, display name and word of the year. Records store the chosen text, so renaming or deleting an
   option leaves saved records as they are.
+- **Today:** the hiker climbs the trail with the share of today's to-dos and habits done. Habit icons are guessed from the name.
+- **Content:** a board with one column per status, in the order set in Settings.
 - **Reset card:** during the first 7 days of a month it still refers to the previous month.
 - **Dates:** "today" follows your device's time zone.
 

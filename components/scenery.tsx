@@ -1,6 +1,6 @@
 const PINES: [x: number, y: number, scale: number][] = [
   [40, 560, 2.1], [112, 585, 1.5], [268, 545, 1], [305, 555, 0.8], [560, 522, 0.95], [592, 530, 0.75],
-  [622, 520, 0.65], [942, 514, 0.9], [972, 522, 0.7], [1150, 530, 1], [1185, 540, 1.25], [1222, 526, 0.85],
+  [622, 520, 0.65], [1000, 514, 0.9], [1032, 522, 0.7], [1150, 530, 1], [1185, 540, 1.25], [1222, 526, 0.85],
   [1345, 590, 1.6], [1412, 565, 2.2],
 ];
 
@@ -11,7 +11,75 @@ const STARS = [
   [1010, 60], [1130, 215], [1240, 50], [1385, 170], [530, 30], [925, 320],
 ];
 
-const FLAGS = [[842, 446], [752, 372], [812, 306], [780, 232]];
+type Point = [number, number];
+
+/** The summit trail as cubic curves, from the base of the mountain to its peak. */
+const TRAIL: [Point, Point, Point, Point][] = [
+  [[690, 522], [770, 520], [860, 505], [835, 465]],
+  [[835, 465], [808, 430], [730, 440], [752, 398]],
+  [[752, 398], [770, 365], [845, 362], [820, 322]],
+  [[820, 322], [800, 292], [755, 278], [780, 232]],
+];
+const TRAIL_PATH = `M${TRAIL[0][0]} ${TRAIL.map(([, a, b, c]) => `C${a} ${b} ${c}`).join(" ")}`;
+
+// Points along the trail with the distance walked to each, so progress moves at an even pace.
+const STEPS = TRAIL.flatMap(([p, a, b, c]) =>
+  Array.from({ length: 40 }, (_, i): Point => {
+    const t = (i + 1) / 40;
+    const at = (k: 0 | 1) => (1 - t) ** 3 * p[k] + 3 * (1 - t) ** 2 * t * a[k] + 3 * (1 - t) * t ** 2 * b[k] + t ** 3 * c[k];
+    return [at(0), at(1)];
+  }),
+);
+STEPS.unshift(TRAIL[0][0]);
+const WALKED = STEPS.reduce<number[]>((all, [x, y], i) => [...all, i ? all[i - 1] + Math.hypot(x - STEPS[i - 1][0], y - STEPS[i - 1][1]) : 0], []);
+
+/** Where on the trail a fraction (0 to 1) of the way up is. */
+function onTrail(fraction: number): Point {
+  const target = Math.min(Math.max(fraction, 0), 1) * WALKED[WALKED.length - 1];
+  const i = WALKED.findIndex((d) => d >= target);
+  return STEPS[i === -1 ? STEPS.length - 1 : i].map((v) => Math.round(v * 10) / 10) as Point;
+}
+
+const FLAGS = [0.25, 0.5, 0.75, 1].map(onTrail);
+
+/** The fixed, full-viewport frame shared by the landscape and the hiker, so their coordinates match. */
+function Stage({ children }: { children: React.ReactNode }) {
+  return (
+    // On phones the scene sits lower, so the summit clears the greeting, and to the left, so the cabin fits.
+    <div className="pointer-events-none fixed inset-x-0 top-0 -z-10 h-lvh max-sm:-translate-x-10 max-sm:translate-y-[8lvh]" aria-hidden>
+      <svg viewBox="0 0 1440 900" preserveAspectRatio="xMidYMid slice" className="block size-full overflow-visible">
+        {children}
+      </svg>
+    </div>
+  );
+}
+
+/** Today's hiker: at the foot of the trail at 0%, on the summit at 100%. */
+export function TrailHiker({ percent }: { percent: number }) {
+  const [x, y] = onTrail(percent / 100);
+  return (
+    <Stage>
+      <g style={{ transform: `translate(${x}px, ${y}px)` }} className="transition-transform duration-700 ease-out">
+        <g className="dark:brightness-90">
+          <ellipse cx="0" cy="1" rx="13" ry="3" fill="#000" opacity="0.18" />
+          <path d="M-3 -15 L-6 0 M3 -15 L7 0" stroke="#3b2c48" strokeWidth="5" strokeLinecap="round" />
+          <rect x="-13" y="-33" width="9" height="17" rx="4" fill="#6f3f5c" />
+          <rect x="-7" y="-34" width="14" height="22" rx="6" fill="#c4487a" />
+          <path d="M5 -28 L12 -20" stroke="#c4487a" strokeWidth="4" strokeLinecap="round" />
+          <path d="M13 -27 L15 1" stroke="#5b4636" strokeWidth="2.5" strokeLinecap="round" />
+          <circle cx="0" cy="-41" r="7.5" fill="#f1c7a5" />
+          <path d="M-8 -41 A8 8 0 0 1 8 -43 Q0 -41 -8 -41 Z" fill="#3b2c48" />
+          <circle cx="-6" cy="-48" r="4" fill="#3b2c48" />
+        </g>
+        <rect x="-23" y="-79" width="46" height="22" rx="11" fill="#fff" opacity="0.95" />
+        <path d="M-4 -58 L0 -53 L4 -58 Z" fill="#fff" opacity="0.95" />
+        <text x="0" y="-63.5" textAnchor="middle" fontSize="13" fontWeight="700" fill="#2b2440">
+          {percent}%
+        </text>
+      </g>
+    </Stage>
+  );
+}
 
 /**
  * Full-viewport mountain landscape behind every page. "slice" crops the edges, so the peak and cabin
@@ -19,8 +87,7 @@ const FLAGS = [[842, 446], [752, 372], [812, 306], [780, 232]];
  */
 export function Scenery() {
   return (
-    <div className="pointer-events-none fixed inset-x-0 top-0 -z-10 h-lvh" aria-hidden>
-      <svg viewBox="0 0 1440 900" preserveAspectRatio="xMidYMid slice" className="block size-full">
+    <Stage>
         <defs>
           <linearGradient id="scene-sky" x1="0" y1="0" x2="0" y2="1">
             <stop offset="0" stopColor="#e6b0d6" />
@@ -33,7 +100,7 @@ export function Scenery() {
           </linearGradient>
         </defs>
 
-        <rect width="1440" height="900" fill="url(#scene-sky)" />
+        <rect y="-300" width="1440" height="1200" fill="url(#scene-sky)" />
         <circle cx="610" cy="345" r="42" fill="#ffeec2" />
         <circle cx="610" cy="345" r="68" fill="#ffeec2" opacity="0.3" />
         {CLOUDS.map(([x, y, s]) => (
@@ -65,8 +132,8 @@ export function Scenery() {
         <path d="M0 850 Q300 780 700 860 T1440 820 V900 H0 Z" fill="#6c8251" />
 
         {/* path winding from the foreground past the cabin and up to the summit */}
-        <path d="M640 900 C660 800 850 760 830 680 C815 620 700 610 735 560 C755 535 850 540 860 508" fill="none" stroke="#eadfc4" strokeWidth="18" strokeLinecap="round" opacity="0.75" />
-        <path d="M735 560 C760 500 880 490 842 446 C810 410 735 405 752 372 C768 345 830 335 812 306 C795 280 760 270 780 232" fill="none" stroke="#fff" strokeWidth="5" strokeLinecap="round" strokeDasharray="0.1 12" />
+        <path d="M640 900 C660 800 850 760 830 680 C815 620 700 610 735 560 C755 535 890 545 894 512" fill="none" stroke="#eadfc4" strokeWidth="18" strokeLinecap="round" opacity="0.75" />
+        <path d={TRAIL_PATH} fill="none" stroke="#fff" strokeWidth="5" strokeLinecap="round" strokeDasharray="0.1 12" />
         {FLAGS.map(([x, y]) => (
           <g key={y} transform={`translate(${x} ${y})`}>
             <path d="M0 0 V-26" stroke="#5b4668" strokeWidth="2.5" />
@@ -82,17 +149,17 @@ export function Scenery() {
         ))}
 
         {/* night falls over everything above this line */}
-        <rect width="1440" height="900" fill="#080a26" opacity="0.76" className="hidden dark:inline" />
+        <rect y="-300" width="1440" height="1200" fill="#080a26" opacity="0.76" className="hidden dark:inline" />
         <g className="hidden dark:inline">
           {STARS.map(([x, y]) => (
             <circle key={x} cx={x} cy={y} r="1.8" fill="#fff" opacity="0.8" />
           ))}
           <path d="M955 90a34 34 0 1 0 30 52a28 28 0 0 1-30-52z" fill="#f7efd0" />
-          <circle cx="880" cy="495" r="55" fill="#ffd27a" opacity="0.18" />
+          <circle cx="915" cy="495" r="55" fill="#ffd27a" opacity="0.18" />
         </g>
 
         {/* cabin */}
-        <g transform="translate(880 510)">
+        <g transform="translate(915 510)">
           <rect x="-44" y="-40" width="88" height="46" fill="#c58f86" className="dark:fill-[#6a4a57]" />
           <path d="M-56 -36 L0 -82 L56 -36 Z" fill="#6f3f5c" className="dark:fill-[#3f2440]" />
           <path d="M-56 -36 L0 -82 L14 -70" fill="none" stroke="#fdf2f8" strokeWidth="6" strokeLinejoin="round" />
@@ -106,7 +173,6 @@ export function Scenery() {
             <circle cx="36" cy="-122" r="10" />
           </g>
         </g>
-      </svg>
-    </div>
+    </Stage>
   );
 }
