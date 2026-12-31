@@ -28,7 +28,7 @@ body {
 .dark body { color: #f1eef8; }
 
 @utility glass {
-  @apply border border-white/40 bg-white/55 shadow-sm backdrop-blur-md dark:border-white/10 dark:bg-[#171a26]/65;
+  @apply border border-white/40 bg-white/45 shadow-sm backdrop-blur-md dark:border-white/10 dark:bg-[#2c2a48]/45;
 }
 
 @utility card-title {

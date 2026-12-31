@@ -8,6 +8,18 @@ export function level(points: number) {
   return { number: n, title: LEVELS[Math.min(n, LEVELS.length) - 1], toNext: 100 - (points % 100) };
 }
 
+export function longestStreak(activeDates: Iterable<string>): number {
+  const days = new Set(activeDates);
+  let best = 0;
+  for (const day of days) {
+    if (days.has(addDays(day, -1))) continue;
+    let count = 1;
+    while (days.has(addDays(day, count))) count++;
+    best = Math.max(best, count);
+  }
+  return best;
+}
+
 /** Consecutive active days ending today, or yesterday if today has nothing yet. */
 export function streak(activeDates: Iterable<string>, today: string): number {
   const days = new Set(activeDates);

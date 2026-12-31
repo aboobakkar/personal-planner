@@ -60,7 +60,24 @@ function view(resource: ResourceName, r: Row, currency: string): View {
 
 const GRADIENTS = ["from-[#b9a3d0] to-[#efc2da]", "from-[#a3b48a] to-[#e3e6c4]", "from-[#8d915f] to-[#d5d3a8]", "from-[#e6b0d6] to-[#fadbd3]"];
 
-function Item({ resource, row, currency, tile, subtasks, options }: { resource: ResourceName; row: Row; currency: string; tile: boolean; subtasks: Subtask[]; options?: Options }) {
+export function Item({
+  resource,
+  row,
+  currency = "INR",
+  tile = false,
+  subtasks = [],
+  options,
+  inColumn = false,
+}: {
+  resource: ResourceName;
+  row: Row;
+  currency?: string;
+  tile?: boolean;
+  subtasks?: Subtask[];
+  options?: Options;
+  /** Inside a board column: the column names the status, and space is narrow. */
+  inColumn?: boolean;
+}) {
   const [editing, setEditing] = useState(false);
   const [pending, start] = useTransition();
   const v = view(resource, row, currency);
@@ -68,7 +85,7 @@ function Item({ resource, row, currency, tile, subtasks, options }: { resource: 
   if (editing) {
     return (
       <li className={`card ${tile ? "sm:col-span-2 xl:col-span-3" : ""}`}>
-        <RecordForm resource={resource} row={row} options={options} onDone={() => setEditing(false)} />
+        <RecordForm resource={resource} row={row} options={options} stacked={inColumn} onDone={() => setEditing(false)} />
       </li>
     );
   }
@@ -87,7 +104,7 @@ function Item({ resource, row, currency, tile, subtasks, options }: { resource: 
         <div className="min-w-0 flex-1 wrap-anywhere">
           <h3 className="font-semibold">{v.title}</h3>
           <div className="mt-1 flex flex-wrap gap-1.5 empty:hidden">
-            {v.chips?.filter(Boolean).map((c, i) => (
+            {v.chips?.slice(inColumn ? 1 : 0).filter(Boolean).map((c, i) => (
               <span key={i} className="chip">
                 {String(c)}
               </span>
@@ -147,7 +164,7 @@ export function Records({
   const tile = layout === "tiles";
 
   return (
-    <div className="space-y-3">
+    <div className="space-y-4">
       {collapsible && !adding ? (
         <button type="button" className="btn w-full sm:w-auto" onClick={() => setAdding(true)}>
           <Plus className="size-4" /> Add {noun}
@@ -165,7 +182,7 @@ export function Records({
       {rows.length === 0 ? (
         <p className="card muted text-center">{empty}</p>
       ) : (
-        <ul className={tile ? "grid grid-cols-1 gap-3 sm:grid-cols-2 xl:grid-cols-3" : "space-y-3"}>
+        <ul className={tile ? "grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-3" : "space-y-4"}>
           {rows.map((row) => (
             <Item key={row.id} resource={resource} row={row} currency={currency} tile={tile} subtasks={subtasks.filter((t) => t.goalId === row.id)} options={options} />
           ))}
