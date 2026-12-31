@@ -1,6 +1,6 @@
 "use client";
 
-import { BookOpen, CalendarDays, Flag, Grip, HeartPulse, Images, LogOut, Menu, Mountain, Sun, SquarePlay, Wallet, X } from "lucide-react";
+import { BookOpen, CalendarDays, Flag, Grip, HeartPulse, Images, LogOut, Menu, Mountain, Settings, Sun, SquarePlay, Wallet, X } from "lucide-react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { useEffect, useState } from "react";
@@ -17,6 +17,7 @@ const LINKS = [
   { href: "/calendar", label: "Calendar", icon: CalendarDays },
   { href: "/year", label: "Year", icon: Grip },
   { href: "/vision", label: "Vision board", icon: Images },
+  { href: "/settings", label: "Settings", icon: Settings },
 ];
 const TABS = ["/", "/calendar", "/goals", "/health"];
 

@@ -2,7 +2,7 @@ import { asc, eq, gte, or, sql } from "drizzle-orm";
 import { TodayBoard } from "@/components/today-board";
 import { getDb } from "@/db";
 import { habitLogs, habits, pointEvents, settings, tasks } from "@/db/schema";
-import { getTimeZone, NAME, PLANNER_YEAR } from "@/lib/config";
+import { defaultName, getTimeZone, PLANNER_YEAR } from "@/lib/config";
 import { addDays, addMonths, hourIn, monthName, todayIn } from "@/lib/dates";
 
 export default async function TodayPage() {
@@ -12,8 +12,9 @@ export default async function TodayPage() {
   const hour = hourIn(zone);
   const greeting = hour >= 5 && hour < 12 ? "Good morning" : hour >= 12 && hour < 17 ? "Good afternoon" : "Good evening";
 
-  const [wordRow, taskRows, habitRows, logs, [total], dates] = await Promise.all([
+  const [wordRow, nameRow, taskRows, habitRows, logs, [total], dates] = await Promise.all([
     db.select().from(settings).where(eq(settings.key, "word")),
+    db.select().from(settings).where(eq(settings.key, "name")),
     // Open tasks (including overdue ones), anything finished today, and tomorrow's.
     db
       .select()
@@ -34,8 +35,7 @@ export default async function TodayPage() {
     <TodayBoard
       today={today}
       greeting={greeting}
-      // An all-capitals name from the settings reads as shouting in the serif heading.
-      name={NAME === NAME.toUpperCase() ? NAME.toLowerCase().replace(/(^|[\s-])\p{L}/gu, (c) => c.toUpperCase()) : NAME}
+      name={nameRow[0]?.value ?? defaultName()}
       year={PLANNER_YEAR}
       word={wordRow[0]?.value ?? "Optimistic"}
       tasks={taskRows.filter((t) => t.dueDate <= addDays(today, 1))}

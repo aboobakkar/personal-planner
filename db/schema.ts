@@ -1,4 +1,5 @@
-import { bigint, boolean, date, index, integer, pgTable, primaryKey, serial, text, timestamp } from "drizzle-orm/pg-core";
+import { sql } from "drizzle-orm";
+import { bigint, boolean, date, index, integer, pgTable, primaryKey, serial, text, timestamp, uniqueIndex } from "drizzle-orm/pg-core";
 
 const createdAt = () => timestamp("created_at", { withTimezone: true }).notNull().defaultNow();
 const note = (name: string) => text(name).notNull().default("");
@@ -72,6 +73,21 @@ export const goalSubtasks = pgTable(
     createdAt: createdAt(),
   },
   (t) => [index("goal_subtasks_goal_id_idx").on(t.goalId)],
+);
+
+/** Choices offered by the dropdowns. Records store the label as text, so changing these never changes them. */
+export const plannerOptions = pgTable(
+  "planner_options",
+  {
+    id: serial("id").primaryKey(),
+    groupKey: text("group_key").notNull(),
+    label: text("label").notNull(),
+    sortOrder: integer("sort_order").notNull().default(0),
+    /** False once deleted in Settings. */
+    isActive: boolean("is_active").notNull().default(true),
+    createdAt: createdAt(),
+  },
+  (t) => [uniqueIndex("planner_options_group_label_idx").on(t.groupKey, sql`lower(${t.label})`)],
 );
 
 export const content = pgTable("content", {

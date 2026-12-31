@@ -2,6 +2,7 @@ import { asc, desc } from "drizzle-orm";
 import { PageHeader } from "@/components/page-header";
 import { Records } from "@/components/records";
 import { getDb } from "@/db";
+import { getOptions } from "@/db/options";
 import { goals, goalSubtasks } from "@/db/schema";
 import { goalProgress } from "@/lib/goals";
 
@@ -20,7 +21,7 @@ export default async function GoalsPage() {
   return (
     <>
       <PageHeader title="Goals" subtitle={`${done} of ${rows.length} completed`} />
-      <Records resource="goals" rows={rows} subtasks={subtasks} empty="What would make this year great?" />
+      <Records resource="goals" rows={rows} subtasks={subtasks} options={await getOptions()} empty="What would make this year great?" />
     </>
   );
 }
