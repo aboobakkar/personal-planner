@@ -1,6 +1,13 @@
 /** Signed session token (HMAC-SHA256). Uses Web Crypto so it also runs in proxy.ts. */
 export const SESSION_COOKIE = "planner_session";
 export const SESSION_MAX_AGE = 60 * 60 * 24 * 30;
+/** Marks a device that has signed in before. It opens nothing; it only skips the login limit shared by all addresses. */
+export const DEVICE_COOKIE = "planner_device";
+export const DEVICE_MAX_AGE = 60 * 60 * 24 * 365;
+
+type Purpose = "session" | "device";
+/** The purpose is part of what is signed, so a device token never passes as a session. */
+const message = (purpose: Purpose, expires: string | number) => (purpose === "session" ? String(expires) : `${purpose}:${expires}`);
 
 const encoder = new TextEncoder();
 
@@ -25,14 +32,14 @@ export function safeEqual(a: string, b: string): boolean {
   return diff === 0;
 }
 
-export async function createToken(): Promise<string> {
-  const expires = Math.floor(Date.now() / 1000) + SESSION_MAX_AGE;
-  return `${expires}.${await sign(String(expires))}`;
+export async function createToken(purpose: Purpose = "session"): Promise<string> {
+  const expires = Math.floor(Date.now() / 1000) + (purpose === "session" ? SESSION_MAX_AGE : DEVICE_MAX_AGE);
+  return `${expires}.${await sign(message(purpose, expires))}`;
 }
 
-export async function verifyToken(token: string | undefined): Promise<boolean> {
+export async function verifyToken(token: string | undefined, purpose: Purpose = "session"): Promise<boolean> {
   if (!token || !process.env.APP_PASSWORD) return false;
   const [expires, mac] = token.split(".");
-  if (!expires || !mac || Number(expires) * 1000 < Date.now()) return false;
-  return safeEqual(mac, await sign(expires));
+  if (!/^\d+$/.test(expires) || !mac || Number(expires) * 1000 < Date.now()) return false;
+  return safeEqual(mac, await sign(message(purpose, expires)));
 }

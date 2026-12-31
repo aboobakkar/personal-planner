@@ -1,6 +1,6 @@
 "use client";
 
-import { unstable_rethrow } from "next/navigation";
+import { unstable_rethrow, useRouter } from "next/navigation";
 import { useCallback, useTransition } from "react";
 import { showToast } from "./toast";
 
@@ -20,6 +20,7 @@ const sessionEnded = () =>
  * Pass `retry` only for work that is safe to repeat: the first request may have reached the server.
  */
 export function useSave(): [boolean, (work: Work, options?: { retry?: boolean }) => void] {
+  const router = useRouter();
   const [pending, start] = useTransition();
   const save = useCallback(
     function save(work: Work, options?: { retry?: boolean }) {
@@ -28,7 +29,7 @@ export function useSave(): [boolean, (work: Work, options?: { retry?: boolean })
           await work();
         } catch (error) {
           unstable_rethrow(error);
-          if (navigator.onLine && (await sessionEnded())) return location.assign("/login");
+          if (navigator.onLine && (await sessionEnded())) return router.push("/login");
           showToast({
             error: true,
             text: navigator.onLine ? "That could not be saved. Please try again." : "You are offline, so that was not saved.",
@@ -37,7 +38,7 @@ export function useSave(): [boolean, (work: Work, options?: { retry?: boolean })
         }
       });
     },
-    [start],
+    [start, router],
   );
   return [pending, save];
 }

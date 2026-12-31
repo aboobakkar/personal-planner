@@ -16,7 +16,7 @@ import { POINTS } from "@/lib/game";
 import { isOptionGroup, OPTION_GROUPS } from "@/lib/options";
 import { parseField } from "@/lib/parse";
 import { RESOURCES, type Field, type ResourceName } from "@/lib/resources";
-import { createToken, safeEqual, SESSION_COOKIE, SESSION_MAX_AGE } from "@/lib/session";
+import { createToken, DEVICE_COOKIE, DEVICE_MAX_AGE, safeEqual, SESSION_COOKIE, SESSION_MAX_AGE, verifyToken } from "@/lib/session";
 
 export type ActionResult = { error?: string };
 
@@ -52,27 +52,27 @@ export async function login(_previous: ActionResult, formData: FormData): Promis
     return { error: "Set APP_PASSWORD and AUTH_SECRET (16+ characters) in your environment first." };
   }
 
-  // At most 5 tries per address, and 30 in total, every 15 minutes.
+  // At most 5 tries per address, and 30 in total, every 15 minutes. A device that has signed in before is
+  // not held to the total, so a stranger's guesses cannot lock the owner out.
   const head = await headers();
+  const jar = await cookies();
+  const db = await getDb();
   const ip = head.get("x-forwarded-for")?.split(",")[0].trim() || "local";
   const window = Math.floor(Date.now() / (15 * 60_000));
   const ipKey = `login:${window}:${ip.slice(0, 64)}`;
-  if ((await countAttempt(ipKey)) > 5 || (await countAttempt(`login:${window}:all`)) > 30) {
+  await db.delete(schema.settings).where(sql`${schema.settings.key} like 'login:%' and ${schema.settings.key} not like ${`login:${window}:%`}`);
+  const known = await verifyToken(jar.get(DEVICE_COOKIE)?.value, "device");
+  if ((await countAttempt(ipKey)) > 5 || (!known && (await countAttempt(`login:${window}:all`)) > 30)) {
     return { error: "Too many attempts. Try again in 15 minutes." };
   }
 
   const given = String(formData.get("password") ?? "");
   if (!safeEqual(await digest(given), await digest(password))) return { error: "That PIN is not right." };
 
-  const db = await getDb();
-  await db.delete(schema.settings).where(sql`${schema.settings.key} like 'login:%'`);
-  (await cookies()).set(SESSION_COOKIE, await createToken(), {
-    httpOnly: true,
-    sameSite: "lax",
-    secure: head.get("x-forwarded-proto")?.startsWith("https") ?? false,
-    path: "/",
-    maxAge: SESSION_MAX_AGE,
-  });
+  await db.delete(schema.settings).where(eq(schema.settings.key, ipKey));
+  const options = { httpOnly: true, sameSite: "lax", secure: head.get("x-forwarded-proto")?.startsWith("https") ?? false, path: "/" } as const;
+  jar.set(SESSION_COOKIE, await createToken(), { ...options, maxAge: SESSION_MAX_AGE });
+  jar.set(DEVICE_COOKIE, await createToken("device"), { ...options, maxAge: DEVICE_MAX_AGE });
   redirect("/");
 }
 
