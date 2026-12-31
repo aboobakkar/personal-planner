@@ -1,7 +1,7 @@
 # Multi-user implementation plan
 
 Status on 2026-12-31: direction approved with revisions, which are included here. **Phase 0 is implemented on `feature/phase-0-database-safety` and awaits review.
-Phase 1, step 1 (the local proof of concept) is done. Step 2 needs separate approval.** Nothing here has been applied to production.
+Phase 1, steps 1 and 2 are done locally. Step 3 needs separate approval.** Nothing here has been applied to production.
 
 ## Decisions
 
@@ -58,7 +58,7 @@ A mistake in one layer must not expose data, because the next one still holds.
 - `FORCE` also applies to the owner of the tables. Backups, and any later migration that changes rows, need a path that is allowed to bypass it. Confirm on a Neon development branch which role has that right; `pg_dump` stops with an error instead of silently leaving rows out.
 - If Neon's pooler, the driver or Better Auth turns out not to fit this pattern, work stops and the alternatives are presented first. No workaround is built without approval.
 - **Proven locally** in `poc/rls` (Phase 1, step 1): isolation holds through PgBouncer in transaction mode, with shared connections, failed, cancelled and abandoned transactions.
-- Cost: three extra round trips per page or action. One `withUser` per page and the driver's `pipeline` option keep an 8-query page near 30 ms instead of 100 ms at a simulated 5 ms round trip. Check again on Neon.
+- Cost: three extra round trips per page or action. One `withUser` per page and the driver's optional `pipeline` setting keep an 8-query page near 30 ms instead of 100 ms at a simulated 5 ms round trip. Security never depends on it: the same tests pass with it off. Check again on Neon.
 - The embedded local database runs as a superuser, which ignores RLS. `withUser` therefore switches to `planner_app` there, and the RLS tests also run on a real PostgreSQL server.
 
 ## Ownership matrix
@@ -85,7 +85,7 @@ A mistake in one layer must not expose data, because the next one still holds.
 - The admin adds an address and sends the ordinary link personally. Each invite has its own expiry date (14 days unless changed) and can be revoked.
 - **The database enforces the rule.** A trigger on inserting a user requires a verified address with an open invite, and marks the invite as used in the same statement. Creating the account and using the invite therefore succeed or fail together, two simultaneous attempts cannot both win, and no sign-up endpoint can go around it.
 - Better Auth's checks (`validateUserInfo` and the user creation hook) run first, for a friendly message. They are not relied on for safety: the library's transactions are off by default and its documentation does not fully describe hook timing. We turn transactions on. If a sign-in is interrupted, repeating it must finish it; this is tested.
-- Email and password endpoints stay off, unused paths are disabled, automatic account linking is off, and no admin or organization plugin is used (the admin plugin can sign in as other users).
+- Email and password endpoints stay off, only three addresses are open (start sign-in, Google's callback, sign-out), automatic account linking is off, and no admin or organization plugin is used (the admin plugin can sign in as other users).
 - Every refusal shows the same message, "This planner is invite-only", whether or not the address is known.
 - **Sole owner:** the database refuses to delete, disable or demote the last active owner.
 
@@ -96,6 +96,7 @@ A mistake in one layer must not expose data, because the next one still holds.
 - **Export:** one JSON file with everything the person owns, including soft-deleted records still held. A test fails if a new table is missing from it.
 - **Deletion:** needs a recent Google sign-in and a typed confirmation, then removes everything in one transaction.
 - **Sessions:** 30 days, visible and revocable by the user. Signing out reloads the page fully.
+- **Not stored:** Google's tokens and the IP address of a session. Rate limiting keeps addresses in its own table, which needs regular clearing.
 - **Logs:** ids and error types only. No titles, notes, amounts or addresses in logs, URLs or error reports. Database error messages can contain values, so they are not logged as they are.
 - **Vision images:** only `https` addresses, no referrer (already in place), and a short note that the image site sees the viewer's IP address. The server does not fetch images itself, because that would let users make it contact internal addresses.
 - **Caching:** signed-in responses are `private, no-store`, and user data is never put in a shared cache.
@@ -164,7 +165,7 @@ Each phase has its own branch and pull request, and stops for approval.
 Local databases only. Every step ends with all tests passing.
 
 1. **Check the pattern first.** Done locally on 2026-12-31: it holds. Results and rules are in `poc/rls/README.md`. Neon itself still needs checking, with separate approval.
-2. **Install Better Auth** at the newest patched stable version, after listing the exact packages for approval.
+2. **Install Better Auth.** Done on 2026-12-31: `better-auth` 1.7.32, pinned, no plugins. Configuration in `lib/better-auth.ts`, tables described in `db/auth-schema.ts`, neither used by the app yet. Sign-up is closed until step 3 adds the invite rule.
 3. **New schema** as one fresh first migration, on empty local databases.
 4. **Roles and policies**, with a startup check of the runtime role.
 5. **Google sign-in, sessions and `requireUser()`** replace the PIN on the multi-user branch. `main` keeps the PIN and stays deployable until launch.
@@ -221,7 +222,7 @@ One short, skippable page: preferred name, planning year, word of the year, time
 - Which Vercel environments have the production `DATABASE_URL`, so that previews can be kept away from it.
 - Which Neon role may bypass RLS for dumps.
 - Whether Google shows a warning screen to new users.
-- Better Auth on this exact Next.js version: requirements match, but it is not installed.
+- Real Google sign-in. Tests use a stand-in for Google's reply.
 
 ## Sources
 

@@ -70,6 +70,8 @@ input and checkbox borders at least 3.2:1. This does not cover text placed direc
    - [ ] 2a. Phase 0, database safety: implemented on `feature/phase-0-database-safety`, awaiting review.
 3. [ ] Multi-user foundation: sign-in, database roles, row-level security, scoped queries (Phase 1).
    - [x] Step 1, row-level security proof of concept on local servers: `poc/rls/README.md`.
+   - [x] Step 2, Better Auth 1.7.32 installed and configured, not connected to the app.
+   - [ ] Step 3, new multi-user schema.
 4. [ ] Security tests on real PostgreSQL, and one backup and restore rehearsal (Phase 2).
 5. [ ] Onboarding and invite-only beta, then launch on the new database (Phases 3 and 4).
 6. [ ] P1: goal priority, money categories, budgets and the rest (Phase 5).
@@ -88,6 +90,8 @@ twice. Drawing it once is an optional P1 task.
 
 ## Known limits
 
+- Better Auth skips its origin and redirect checks when a variable named `TEST` is set. `lib/better-auth.ts` turns them on explicitly; keep that.
+- Kysely, which comes with Better Auth, needs Node 22 or newer. Check that Vercel uses it.
 - `N` is a single-letter shortcut that cannot be switched off yet, which WCAG 2.1.4 asks for. Add the switch with Settings in P1.
 - The policy blocks the Vercel toolbar on preview deployments.
 
