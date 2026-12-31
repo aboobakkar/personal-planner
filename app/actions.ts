@@ -113,7 +113,6 @@ export async function saveRecord(resource: ResourceName, id: number | null, form
   } catch (error) {
     return { error: (error as Error).message };
   }
-  if (key === "goals") values.progress ??= 0;
 
   const db = await getDb();
   try {
@@ -245,6 +244,69 @@ export async function deleteHabit(id: number) {
   await requireAuth();
   const db = await getDb();
   await db.delete(schema.habits).where(eq(schema.habits.id, cleanId(id)));
+  refresh();
+}
+
+/* ---------- Goals and their sub-tasks ---------- */
+
+/** Checks off a goal that has no sub-tasks. With sub-tasks, progress comes from them instead. */
+export async function setGoalDone(id: number, done: boolean) {
+  await requireAuth();
+  const db = await getDb();
+  await db.update(schema.goals).set({ progress: done === true ? 100 : 0 }).where(eq(schema.goals.id, cleanId(id)));
+  refresh();
+}
+
+export async function addSubtask(goalId: number, title: string) {
+  await requireAuth();
+  const parent = cleanId(goalId);
+  const name = cleanText(title);
+  if (!name) return;
+  const db = await getDb();
+  await db.insert(schema.goalSubtasks).values({
+    goalId: parent,
+    title: name,
+    sortOrder: sql`(select coalesce(max(${schema.goalSubtasks.sortOrder}), 0) + 1 from ${schema.goalSubtasks} where ${schema.goalSubtasks.goalId} = ${parent})`,
+  });
+  refresh();
+}
+
+export async function toggleSubtask(id: number, done: boolean) {
+  await requireAuth();
+  const subtaskId = cleanId(id);
+  const db = await getDb();
+  const date = await getToday();
+  const source = `subtask:${subtaskId}`;
+  await db.transaction(async (tx) => {
+    const [subtask] = await tx
+      .update(schema.goalSubtasks)
+      .set({ isDone: done === true })
+      .where(eq(schema.goalSubtasks.id, subtaskId))
+      .returning();
+    if (!subtask) return;
+    if (subtask.isDone) {
+      await tx.insert(schema.pointEvents).values({ source, points: POINTS.subtask, date }).onConflictDoNothing();
+    } else {
+      await tx.delete(schema.pointEvents).where(eq(schema.pointEvents.source, source));
+    }
+  });
+  refresh();
+}
+
+export async function renameSubtask(id: number, title: string) {
+  await requireAuth();
+  const name = cleanText(title);
+  if (!name) return;
+  const db = await getDb();
+  await db.update(schema.goalSubtasks).set({ title: name }).where(eq(schema.goalSubtasks.id, cleanId(id)));
+  refresh();
+}
+
+/** Points already earned are kept, as with tasks. */
+export async function deleteSubtask(id: number) {
+  await requireAuth();
+  const db = await getDb();
+  await db.delete(schema.goalSubtasks).where(eq(schema.goalSubtasks.id, cleanId(id)));
   refresh();
 }
 

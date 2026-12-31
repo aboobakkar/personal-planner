@@ -44,8 +44,9 @@ The app needs a connection; offline it shows a short notice and stores no planne
 
 - **Login:** the PIN sets a signed HTTP-only cookie for 30 days. Changing `APP_PASSWORD` signs out every
   device. Five wrong tries per address (30 overall) are allowed every 15 minutes.
-- **Points:** task 10, priority 20, habit 5, monthly review 50. A level is 100 points. The streak counts
+- **Points:** task 10, priority 20, habit 5, goal sub-task 5, monthly review 50. A level is 100 points. The streak counts
   consecutive days on which you earned points.
+- **Goals:** progress is the share of sub-tasks done. A goal without sub-tasks is simply checked off or not.
 - **Reset card:** during the first 7 days of a month it still refers to the previous month.
 - **Dates:** "today" follows your device's time zone.
 

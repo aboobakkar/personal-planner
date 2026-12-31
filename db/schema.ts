@@ -1,4 +1,4 @@
-import { bigint, boolean, date, integer, pgTable, primaryKey, serial, text, timestamp } from "drizzle-orm/pg-core";
+import { bigint, boolean, date, index, integer, pgTable, primaryKey, serial, text, timestamp } from "drizzle-orm/pg-core";
 
 const createdAt = () => timestamp("created_at", { withTimezone: true }).notNull().defaultNow();
 const note = (name: string) => text(name).notNull().default("");
@@ -59,6 +59,20 @@ export const goals = pgTable("goals", {
   notes: note("notes"),
   createdAt: createdAt(),
 });
+
+/** A goal with sub-tasks takes its progress from them; goals.progress is then ignored. */
+export const goalSubtasks = pgTable(
+  "goal_subtasks",
+  {
+    id: serial("id").primaryKey(),
+    goalId: integer("goal_id").notNull().references(() => goals.id, { onDelete: "cascade" }),
+    title: text("title").notNull(),
+    isDone: boolean("is_done").notNull().default(false),
+    sortOrder: integer("sort_order").notNull().default(0),
+    createdAt: createdAt(),
+  },
+  (t) => [index("goal_subtasks_goal_id_idx").on(t.goalId)],
+);
 
 export const content = pgTable("content", {
   id: serial("id").primaryKey(),
