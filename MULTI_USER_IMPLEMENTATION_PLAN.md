@@ -1,7 +1,7 @@
 # Multi-user implementation plan
 
 Status on 2027-01-01: direction approved with revisions, which are included here. **Phase 0 is merged into `main` (pull request #6).
-Phase 1, steps 1 to 6 are done locally. Step 7 needs separate approval.** Nothing here has been applied to production.
+Phase 1 is done locally. Phase 2 needs separate approval.** Nothing here has been applied to production.
 
 ## Decisions
 
@@ -173,8 +173,8 @@ Local databases only. Every step ends with all tests passing.
 4. **Roles and policies**, with a startup check of the runtime role. Done on 2026-12-31, on local databases only.
 5. **Google sign-in, sessions and `requireUser()`** replace the PIN on the multi-user branch. Done on 2026-12-31 with a simulated Google. `main` keeps the PIN and stays deployable until launch.
 6. **Scoped queries.** Done on 2027-01-01, on local databases only. Every page and action uses `asUser()`; an account gets its preferences, planning year and dropdown lists on first use. The old schema, `getDb()`, the welcome page and the test bypass are gone. The app does not read `DATABASE_URL`, and a Vercel build stops while the old settings are present. Two-user tests cover every page and action, with and without row-level security. A backup by `planner_maintenance` was restored and accepted by the migration command on a local PostgreSQL 18. Known: without pipelining, `pg` 8 warns once that queries sent together will need another way in `pg` 9; check this before that upgrade.
-7. **Per-user name, theme, currency, time zone and year**, replacing the fixed ones.
-8. **Measure** page speed against P0, then review.
+7. **Per-user name, theme, currency, time zone, year and word.** Done on 2027-01-01, together with "hide completed". `asUser()` reads them with each page, and "today" follows the chosen time zone. The account's theme is applied before the first paint. Goals are shown for the active year.
+8. **Measure** page speed against P0. Done on 2027-01-01; figures in `IMPROVEMENT_PLAN.md`. Loading in the browser is unchanged. The server takes about 20 ms longer per page, plus 6 more round trips to the database, so the app must run in the database's region.
 
 Needed from the owner before step 5: a Google Cloud OAuth client for local use, entered in `.env` and not sent in chat.
 

@@ -42,6 +42,29 @@ median of 5 loads (3 for the "after" rows). "Tick" is the slowest event while ti
 Reading: P0 did not make loading faster, and pages are 17 to 30 KB larger. The layout shift on Journey is gone. LCP and tick
 differences are within the noise of 3 runs. Client JavaScript for all routes: 244 KB before, 251 KB after (gzipped).
 
+### Phase 1 against P0
+
+Measured on 2027-01-01, on one machine: `main` and the multi-user version, both production builds on the same local PostgreSQL 18, with the
+same data (400 tasks, 900 point entries, 300 transactions; the new version also holds 19 other people's). Requests alternate between the two.
+
+| Median | P0 | Phase 1 |
+| --- | --- | --- |
+| Server, all 11 pages, database beside the app | 43 ms | 64 ms |
+| Server, all 11 pages, database 5 ms away | 46 ms | 112 ms (99 ms with pipelining) |
+| LCP, Today 390 / 1440px | 996 / 1048 ms | 980 / 1056 ms |
+| LCP, Journey 390 / 1440px | 1024 / 1064 ms | 1020 / 1120 ms |
+| Tick saved, Today 390 / 1440px | 543 / 533 ms | 510 / 551 ms |
+| Transfer, Today 390px | 367 KB | 370 KB |
+| Client JavaScript, all routes, gzipped | 254 KB | 256 KB |
+
+15 rounds for the server; 5 loads for the browser, with a 4x CPU slowdown, 150 ms latency and 1.6 Mbit/s. These browser figures are not
+comparable with the table above, which used an embedded database.
+
+Reading: what a person sees is unchanged, within the noise. The server does more: two queries for the session, then a transaction that sets
+the user and reads their settings. That is 7 round trips in a row where P0 needed 1, so distance to the database now matters. Keep the
+app in the database's region, and turn on `PLANNER_DB_PIPELINE` once it has been checked on Neon. 60 overlapping requests from 20 people
+all succeeded.
+
 ## What changed in P0
 
 | Step | Finding | Change | Main files |
@@ -75,8 +98,8 @@ input and checkbox borders at least 3.2:1. This does not cover text placed direc
    - [x] Step 4, database roles and row-level security, on local databases.
    - [x] Step 5, Google sign-in, sessions and `requireUser()`.
    - [x] Step 6, every page and action limited to the signed-in user; old database code removed.
-   - [ ] Step 7, per-user name, theme, currency, time zone and year.
-   - [ ] Step 8, measure page speed against P0.
+   - [x] Step 7, per-user name, theme, currency, time zone and year.
+   - [x] Step 8, page speed measured against P0 (see "Performance").
 4. [ ] Security tests on real PostgreSQL, and one backup and restore rehearsal (Phase 2).
 5. [ ] Onboarding and invite-only beta, then launch on the new database (Phases 3 and 4).
 6. [ ] P1: goal priority, money categories, budgets and the rest (Phase 5).

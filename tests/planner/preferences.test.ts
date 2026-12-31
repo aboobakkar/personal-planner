@@ -1,3 +1,4 @@
+import { inspect } from "node:util";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import * as schema from "@/db/planner-schema";
 import type { Database } from "@/db/connect";
@@ -66,7 +67,11 @@ describe("the chosen time zone", () => {
 it("years keep their own word and goals", async () => {
   await actions.setWord("First");
   await actions.saveRecord("goals", null, form({ title: "Old goal" }));
+  const { default: GoalsPage } = await import("@/app/(app)/goals/page");
+  const shown = async () => inspect(await GoalsPage(), { depth: 12 });
+  expect(await shown()).toContain("Old goal");
   await actions.setYear(2028);
+  expect(await shown()).not.toContain("Old goal");
   expect(await getProfile()).toMatchObject({ year: 2028, word: "Optimistic" });
   await actions.setWord("Second");
   await actions.saveRecord("goals", null, form({ title: "New goal" }));

@@ -12,7 +12,7 @@ npm run dev              # http://localhost:3000
 ```
 
 With `PLANNER_DATABASE_URL` and `AUTH_DATABASE_URL` empty, the app uses an embedded Postgres in `.data/multi-user` and creates the
-tables on first use. A new account starts with the default dropdown lists and no habits.
+tables on first use. A new account starts with the default dropdown lists, no habits, rupees, and the current year.
 
 This branch is not live. `main` still has the single-user planner with its PIN, on its own database. This app never reads that
 database's settings (`DATABASE_URL`), and a Vercel build stops while they are still there.
@@ -132,7 +132,7 @@ The browser tests cover saving, security headers, accessibility (axe, both theme
 3. Add environment variables in Vercel:
    - `PLANNER_DATABASE_URL` and `AUTH_DATABASE_URL` (pooled, one for each database role), for **Production only**
    - the four variables in "Google sign-in"
-   - optional: `APP_TIMEZONE`, `APP_CURRENCY`
+   - optional: `APP_TIMEZONE`, used until the browser has told its own; `PLANNER_DB_PIPELINE=1`, which only makes pages faster
    - remove `DATABASE_URL`, `DATABASE_URL_UNPOOLED` and `APP_PASSWORD`; the build stops while they are there
 4. Set the Vercel function region next to the database (Singapore, `sin1`, for this Neon project).
 5. Keep "Automatically expose System Environment Variables" on. Without it, the build stops, because it cannot tell production from preview.
@@ -160,12 +160,14 @@ The app needs a connection; offline it shows a short notice and stores no planne
 - **Priority:** one open priority at a time. The card shows it, or the one finished today if none is open. Setting a new one turns
   the old one into a normal to-do, and so does reopening a finished priority while another is open.
 - **Goals:** progress is the share of sub-tasks done. A goal without sub-tasks is simply checked off or not.
-- **Settings:** dropdown lists, display name and word of the year. Records store the chosen text, so renaming or deleting an
+- **Settings:** display name, planning year and its word, currency, time zone and dropdown lists. They, the theme and "Hide completed" belong
+  to the account and follow it to every device. Goals, month themes and the word belong to a year; switching years hides the others and
+  deletes nothing. A new currency changes only how amounts are shown. Records store the chosen text, so renaming or deleting an
   option leaves saved records as they are.
 - **Today:** press `N` to add a to-do. Unfinished to-dos carry over with their original date. The hiker climbs the trail with the share of today's to-dos and habits done. Habit icons are guessed from the name.
 - **Content:** a board with one column per status, in the order set in Settings.
 - **Reset card:** during the first 7 days of a month it still refers to the previous month.
-- **Dates:** "today" follows your device's time zone, and an open page moves on by itself at midnight. A habit ticked just after
+- **Dates:** "today" follows the time zone chosen in Settings, or your device's if none is chosen, and an open page moves on by itself at midnight. A habit ticked just after
   midnight on a page still showing yesterday counts for yesterday.
 - **Failed saves:** the change is put back and a message appears. Use `useSave` instead of `useTransition` for anything that saves.
 - **Look:** card, input and scenery strength are CSS variables at the top of `app/globals.css`, with three levels chosen per page in
