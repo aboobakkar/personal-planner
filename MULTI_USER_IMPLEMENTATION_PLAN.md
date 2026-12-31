@@ -1,7 +1,7 @@
 # Multi-user implementation plan
 
 Status on 2026-12-31: direction approved with revisions, which are included here. **Phase 0 is implemented on `feature/phase-0-database-safety` and awaits review.
-Phase 1 has not started and needs separate approval.** Nothing here has been applied to production.
+Phase 1, step 1 (the local proof of concept) is done. Step 2 needs separate approval.** Nothing here has been applied to production.
 
 ## Decisions
 
@@ -57,7 +57,8 @@ A mistake in one layer must not expose data, because the next one still holds.
 - Each planner table has `ENABLE` and `FORCE ROW LEVEL SECURITY`, and separate policies for `SELECT`, `INSERT`, `UPDATE` and `DELETE`. `USING` limits which rows can be seen or changed, and `WITH CHECK` stops a row being created for, or handed to, someone else. An unset or empty value matches no rows, so a forgotten context fails closed.
 - `FORCE` also applies to the owner of the tables. Backups, and any later migration that changes rows, need a path that is allowed to bypass it. Confirm on a Neon development branch which role has that right; `pg_dump` stops with an error instead of silently leaving rows out.
 - If Neon's pooler, the driver or Better Auth turns out not to fit this pattern, work stops and the alternatives are presented first. No workaround is built without approval.
-- Cost: a page's queries share one connection and add a few round trips. Measure this in Phase 1 against the P0 figures.
+- **Proven locally** in `poc/rls` (Phase 1, step 1): isolation holds through PgBouncer in transaction mode, with shared connections, failed, cancelled and abandoned transactions.
+- Cost: three extra round trips per page or action. One `withUser` per page and the driver's `pipeline` option keep an 8-query page near 30 ms instead of 100 ms at a simulated 5 ms round trip. Check again on Neon.
 - The embedded local database runs as a superuser, which ignores RLS. `withUser` therefore switches to `planner_app` there, and the RLS tests also run on a real PostgreSQL server.
 
 ## Ownership matrix
@@ -162,7 +163,7 @@ Each phase has its own branch and pull request, and stops for approval.
 
 Local databases only. Every step ends with all tests passing.
 
-1. **Check the pattern first.** On a local PostgreSQL server behind PgBouncer in transaction mode, prove RLS with `withUser`, including rollbacks and cancelled queries. Stop here if it does not hold. A Neon development branch needs separate approval.
+1. **Check the pattern first.** Done locally on 2026-12-31: it holds. Results and rules are in `poc/rls/README.md`. Neon itself still needs checking, with separate approval.
 2. **Install Better Auth** at the newest patched stable version, after listing the exact packages for approval.
 3. **New schema** as one fresh first migration, on empty local databases.
 4. **Roles and policies**, with a startup check of the runtime role.

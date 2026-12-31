@@ -69,6 +69,7 @@ input and checkbox borders at least 3.2:1. This does not cover text placed direc
 2. [x] P0 pull request (#5), merged and live.
    - [ ] 2a. Phase 0, database safety: implemented on `feature/phase-0-database-safety`, awaiting review.
 3. [ ] Multi-user foundation: sign-in, database roles, row-level security, scoped queries (Phase 1).
+   - [x] Step 1, row-level security proof of concept on local servers: `poc/rls/README.md`.
 4. [ ] Security tests on real PostgreSQL, and one backup and restore rehearsal (Phase 2).
 5. [ ] Onboarding and invite-only beta, then launch on the new database (Phases 3 and 4).
 6. [ ] P1: goal priority, money categories, budgets and the rest (Phase 5).
