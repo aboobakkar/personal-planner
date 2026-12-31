@@ -24,7 +24,7 @@ export function ThemeToggle() {
   const theme = useSyncExternalStore<Theme>(subscribe, readTheme, () => "auto");
 
   return (
-    <div role="group" aria-label="Theme" className="glass inline-flex gap-1 rounded-full p-1">
+    <div role="group" aria-label="Theme" className="glass inline-flex shrink-0 gap-1 rounded-full p-1">
       {THEMES.map((option) => {
         const Icon = option === "auto" ? null : ICONS[option];
         return (

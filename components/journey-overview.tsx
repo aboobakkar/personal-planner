@@ -30,7 +30,7 @@ export function JourneyOverview({ points, streakDays, year, elapsed, months, mil
     <div className="mb-8 space-y-4">
       <div className="grid grid-cols-1 gap-4 md:grid-cols-[3fr_2fr]">
         <section className="card flex flex-col justify-center gap-3">
-          <div className="flex flex-wrap items-baseline justify-between gap-2">
+          <div className="flex flex-col gap-1 sm:flex-row sm:flex-wrap sm:items-baseline sm:justify-between sm:gap-2">
             <h2 className="card-title">
               Level {lvl.number} · {lvl.title}
             </h2>
@@ -61,7 +61,7 @@ export function JourneyOverview({ points, streakDays, year, elapsed, months, mil
       </div>
 
       <section className="card space-y-3">
-        <div className="flex flex-wrap items-baseline justify-between gap-2">
+        <div className="flex flex-col gap-1 sm:flex-row sm:flex-wrap sm:items-baseline sm:justify-between sm:gap-2">
           <h2 className="card-title">Your {year} range</h2>
           <p className="muted">{elapsed === 0 ? "The climb starts on 1 January." : `${elapsed}% of the year walked`}</p>
         </div>

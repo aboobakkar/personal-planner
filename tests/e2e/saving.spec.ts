@@ -5,6 +5,8 @@ test("a failed tick goes back and can be retried", async ({ page, context }) => 
   await page.goto("/");
   await quickAdd(page, "Offline task");
   const box = page.getByRole("checkbox", { name: "Offline task" });
+  const total = page.getByText(/^\d+ points$/);
+  const before = parseInt(await total.innerText());
   await context.setOffline(true);
   await box.click();
   await expect(page.getByRole("alert").getByText("You are offline")).toBeVisible();
@@ -14,8 +16,9 @@ test("a failed tick goes back and can be retried", async ({ page, context }) => 
   await context.setOffline(false);
   await page.getByRole("button", { name: "Retry" }).click();
   await expect(box).toBeChecked();
+  await expect(page.getByText("Done! +10 points")).toBeVisible(); // it has reached the server
   await page.reload();
-  await expect(page.getByText(/^10 points$/)).toBeVisible();
+  await expect(total).toHaveText(`${before + 10} points`);
 });
 
 test("a failed add keeps the text", async ({ page, context }) => {

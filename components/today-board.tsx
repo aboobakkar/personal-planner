@@ -110,7 +110,7 @@ export function TodayBoard(props: Props) {
         </div>
 
         <div className="mt-3 flex min-w-0 flex-wrap items-center gap-2 sm:absolute sm:top-4 sm:right-4 sm:mt-0 sm:flex-col sm:items-end">
-          <ul className="flex flex-wrap gap-2 sm:justify-end" aria-label="Progress">
+          <ul className="flex w-full flex-wrap gap-2 sm:w-auto sm:justify-end" aria-label="Progress">
             <li className={`${pill} flex items-center gap-1.5`}>
               <Flame className="size-4 text-orange-700 dark:text-orange-400" /> {days} day streak
             </li>
@@ -119,7 +119,8 @@ export function TodayBoard(props: Props) {
               Level {lvl.number}
             </li>
           </ul>
-          <div className="glass flex items-center gap-3 rounded-2xl py-1.5 pr-4 pl-2">
+          {/* Shares its row on phones by shrinking, never by wrapping: that would move the page once the web font loads. */}
+          <div className="glass flex min-w-0 flex-1 items-center gap-3 rounded-2xl py-1.5 pr-4 pl-2 sm:flex-none">
             <Ring done={done} total={total} />
             <div className="min-w-0 text-sm leading-snug">
               <p className="font-semibold">
