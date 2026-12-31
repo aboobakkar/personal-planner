@@ -6,11 +6,13 @@ import { revalidatePath } from "next/cache";
 import { cookies, headers } from "next/headers";
 import { redirect } from "next/navigation";
 import { getDb } from "@/db";
+import { getOptions } from "@/db/options";
 import * as schema from "@/db/schema";
 import { requireAuth } from "@/lib/auth";
 import { getToday } from "@/lib/config";
 import { addDays } from "@/lib/dates";
 import { POINTS } from "@/lib/game";
+import { isOptionGroup, OPTION_GROUPS } from "@/lib/options";
 import { parseField } from "@/lib/parse";
 import { RESOURCES, type Field, type ResourceName } from "@/lib/resources";
 import { createToken, safeEqual, SESSION_COOKIE, SESSION_MAX_AGE } from "@/lib/session";
@@ -107,14 +109,23 @@ export async function saveRecord(resource: ResourceName, id: number | null, form
   await requireAuth();
   const { key, table, fields } = resourceFor(resource);
 
+  const db = await getDb();
+  // An edited record may keep a choice that was since renamed or deleted in Settings.
+  let current: Record<string, unknown> = {};
+  if (id !== null && fields.some((f) => f.group)) {
+    [current = {}] = await db.select().from(table).where(eq(table.id, cleanId(id)));
+  }
+  const options = await getOptions();
+
   const values: Record<string, string | number | null> = {};
   try {
-    for (const field of fields) values[field.name] = parseField(field, formData.get(field.name));
+    for (const field of fields) {
+      const choices = field.group && [...(options[field.group] ?? []), String(current[field.name] ?? "")];
+      values[field.name] = parseField(choices ? { ...field, options: choices } : field, formData.get(field.name));
+    }
   } catch (error) {
     return { error: (error as Error).message };
   }
-
-  const db = await getDb();
   try {
     if (id !== null) {
       await db.update(table).set(values).where(eq(table.id, cleanId(id)));
@@ -307,6 +318,72 @@ export async function deleteSubtask(id: number) {
   await requireAuth();
   const db = await getDb();
   await db.delete(schema.goalSubtasks).where(eq(schema.goalSubtasks.id, cleanId(id)));
+  refresh();
+}
+
+/* ---------- Dropdown options (Settings) ---------- */
+
+const sameLabel = (group: string, label: string) =>
+  and(eq(schema.plannerOptions.groupKey, group), sql`lower(${schema.plannerOptions.label}) = lower(${label})`);
+
+export async function addOption(group: string, label: string): Promise<ActionResult> {
+  await requireAuth();
+  if (!isOptionGroup(group)) throw new Error("Unknown list");
+  const name = cleanText(label, 40);
+  if (!name) return { error: "Type a name first." };
+  const db = await getDb();
+  const [existing] = await db.select().from(schema.plannerOptions).where(sameLabel(group, name));
+  if (existing?.isActive) return { error: `"${existing.label}" is already in this list.` };
+
+  const sortOrder = sql`(select coalesce(max(${schema.plannerOptions.sortOrder}), 0) + 1 from ${schema.plannerOptions} where ${schema.plannerOptions.groupKey} = ${group})`;
+  // A deleted option with the same name comes back instead of being added twice.
+  if (existing) await db.update(schema.plannerOptions).set({ label: name, isActive: true, sortOrder }).where(eq(schema.plannerOptions.id, existing.id));
+  else await db.insert(schema.plannerOptions).values({ groupKey: group, label: name, sortOrder });
+  refresh();
+  return {};
+}
+
+/** Records already saved keep the old text. */
+export async function renameOption(id: number, label: string): Promise<ActionResult> {
+  await requireAuth();
+  const name = cleanText(label, 40);
+  if (!name) return { error: "Type a name first." };
+  const db = await getDb();
+  const [option] = await db.select().from(schema.plannerOptions).where(eq(schema.plannerOptions.id, cleanId(id)));
+  if (!option) return {};
+  const [clash] = await db.select().from(schema.plannerOptions).where(sameLabel(option.groupKey, name));
+  if (clash && clash.id !== option.id) {
+    if (clash.isActive) return { error: `"${clash.label}" is already in this list.` };
+    await db.delete(schema.plannerOptions).where(eq(schema.plannerOptions.id, clash.id));
+  }
+  await db.update(schema.plannerOptions).set({ label: name }).where(eq(schema.plannerOptions.id, option.id));
+  refresh();
+  return {};
+}
+
+/** Soft delete: records already saved keep the text. */
+export async function deleteOption(id: number): Promise<ActionResult> {
+  await requireAuth();
+  const db = await getDb();
+  const [option] = await db.select().from(schema.plannerOptions).where(eq(schema.plannerOptions.id, cleanId(id)));
+  if (!option || !isOptionGroup(option.groupKey)) return {};
+  if (OPTION_GROUPS[option.groupKey].required && (await getOptions())[option.groupKey]?.length === 1) {
+    return { error: "This list needs at least one option." };
+  }
+  await db.update(schema.plannerOptions).set({ isActive: false }).where(eq(schema.plannerOptions.id, option.id));
+  refresh();
+  return {};
+}
+
+/* ---------- Preferences ---------- */
+
+/** An empty name goes back to the one from the environment. */
+export async function setName(name: string) {
+  await requireAuth();
+  const value = cleanText(name, 40);
+  const db = await getDb();
+  if (!value) await db.delete(schema.settings).where(eq(schema.settings.key, "name"));
+  else await db.insert(schema.settings).values({ key: "name", value }).onConflictDoUpdate({ target: schema.settings.key, set: { value } });
   refresh();
 }
 

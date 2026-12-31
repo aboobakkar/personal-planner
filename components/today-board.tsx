@@ -8,6 +8,7 @@ import { addDays, formatDate } from "@/lib/dates";
 import { level, POINTS, streak } from "@/lib/game";
 import { CheckButton, InlineEdit } from "./controls";
 import { ThemeToggle } from "./theme";
+import { Select } from "./ui/select";
 
 export type Task = { id: number; title: string; dueDate: string; isPriority: boolean; done: boolean };
 export type Habit = { id: number; name: string; done: boolean };
@@ -247,10 +248,13 @@ function QuickAdd() {
     >
       <input value={title} onChange={(e) => setTitle(e.target.value)} required maxLength={200} placeholder="Add a to-do" aria-label="Task title" className="input flex-[1_1_9rem]" />
       <div className="flex flex-[1_1_11rem] gap-2">
-        <select value={when} onChange={(e) => setWhen(e.target.value as "today" | "tomorrow")} aria-label="When" className="input flex-1">
-          <option value="today">Today</option>
-          <option value="tomorrow">Tomorrow</option>
-        </select>
+        <Select
+          value={when}
+          onValueChange={(v) => setWhen(v as "today" | "tomorrow")}
+          aria-label="When"
+          options={[{ value: "today", label: "Today" }, { value: "tomorrow", label: "Tomorrow" }]}
+          className="flex-1"
+        />
         <button className="btn" disabled={pending}>
           <Plus className="size-4" /> Add
         </button>

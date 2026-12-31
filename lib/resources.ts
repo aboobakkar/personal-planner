@@ -1,3 +1,5 @@
+import type { OptionGroup } from "./options";
+
 /** Field definitions shared by the forms (client) and validation (server). */
 export type FieldType = "text" | "textarea" | "date" | "month" | "time" | "int" | "decimal" | "money" | "select" | "url";
 
@@ -7,6 +9,8 @@ export type Field = {
   type: FieldType;
   required?: boolean;
   options?: string[];
+  /** Choices come from this editable list instead of `options`. */
+  group?: OptionGroup;
   min?: number;
   max?: number;
   placeholder?: string;
@@ -22,7 +26,7 @@ export const RESOURCES = {
     fields: [
       { name: "title", label: "Title", type: "text", required: true, placeholder: "A moment worth keeping", wide: true },
       { name: "date", label: "Date", type: "date", required: true },
-      { name: "mood", label: "Mood", type: "select", options: ["😊 Good", "🤩 Great", "😌 Calm", "😐 Okay", "😔 Low"] },
+      { name: "mood", label: "Mood", type: "select", group: "journal_mood" },
       { name: "body", label: "What happened?", type: "textarea" },
     ],
   },
@@ -30,7 +34,7 @@ export const RESOURCES = {
     noun: "goal",
     fields: [
       { name: "title", label: "Goal", type: "text", required: true, wide: true },
-      { name: "area", label: "Area", type: "select", options: ["Career", "Health", "Money", "Learning", "Relationships", "Personal"] },
+      { name: "area", label: "Area", type: "select", group: "goal_area" },
       { name: "targetDate", label: "Target date", type: "date" },
       notes,
     ],
@@ -39,8 +43,8 @@ export const RESOURCES = {
     noun: "idea",
     fields: [
       { name: "title", label: "Title", type: "text", required: true, wide: true },
-      { name: "platform", label: "Platform", type: "select", options: ["YouTube", "Instagram", "Blog", "LinkedIn", "Podcast", "Other"] },
-      { name: "status", label: "Status", type: "select", required: true, options: ["Idea", "Drafting", "Scheduled", "Published"] },
+      { name: "platform", label: "Platform", type: "select", group: "content_platform" },
+      { name: "status", label: "Status", type: "select", required: true, group: "content_status" },
       { name: "publishDate", label: "Publish date", type: "date" },
       notes,
     ],
@@ -99,7 +103,7 @@ export const RESOURCES = {
     noun: "vision",
     fields: [
       { name: "title", label: "Dream", type: "text", required: true, wide: true },
-      { name: "category", label: "Category", type: "select", options: ["Travel", "Home", "Career", "Health", "Family", "Learning", "Money"] },
+      { name: "category", label: "Category", type: "select", group: "vision_category" },
       { name: "imageUrl", label: "Image link (optional)", type: "url", placeholder: "https://…" },
       { name: "caption", label: "Why it matters", type: "textarea" },
     ],

@@ -5,6 +5,7 @@ import { useState, useTransition } from "react";
 import { deleteRecord } from "@/app/actions";
 import { formatDate, monthName } from "@/lib/dates";
 import type { Subtask } from "@/lib/goals";
+import type { Options } from "@/lib/options";
 import { RESOURCES, type ResourceName, type Row } from "@/lib/resources";
 import { GoalProgress } from "./goal-progress";
 import { RecordForm } from "./record-form";
@@ -59,7 +60,7 @@ function view(resource: ResourceName, r: Row, currency: string): View {
 
 const GRADIENTS = ["from-[#b9a3d0] to-[#efc2da]", "from-[#a3b48a] to-[#e3e6c4]", "from-[#8d915f] to-[#d5d3a8]", "from-[#e6b0d6] to-[#fadbd3]"];
 
-function Item({ resource, row, currency, tile, subtasks }: { resource: ResourceName; row: Row; currency: string; tile: boolean; subtasks: Subtask[] }) {
+function Item({ resource, row, currency, tile, subtasks, options }: { resource: ResourceName; row: Row; currency: string; tile: boolean; subtasks: Subtask[]; options?: Options }) {
   const [editing, setEditing] = useState(false);
   const [pending, start] = useTransition();
   const v = view(resource, row, currency);
@@ -67,7 +68,7 @@ function Item({ resource, row, currency, tile, subtasks }: { resource: ResourceN
   if (editing) {
     return (
       <li className={`card ${tile ? "sm:col-span-2 xl:col-span-3" : ""}`}>
-        <RecordForm resource={resource} row={row} onDone={() => setEditing(false)} />
+        <RecordForm resource={resource} row={row} options={options} onDone={() => setEditing(false)} />
       </li>
     );
   }
@@ -128,6 +129,7 @@ export function Records({
   empty,
   collapsible = true,
   subtasks = [],
+  options,
 }: {
   resource: ResourceName;
   rows: Row[];
@@ -138,6 +140,7 @@ export function Records({
   collapsible?: boolean;
   /** Sub-tasks of all listed goals. */
   subtasks?: Subtask[];
+  options?: Options;
 }) {
   const [adding, setAdding] = useState(false);
   const { noun } = RESOURCES[resource];
@@ -151,7 +154,7 @@ export function Records({
         </button>
       ) : (
         <div className="card">
-          <RecordForm resource={resource} defaults={defaults} onDone={() => setAdding(false)} />
+          <RecordForm resource={resource} defaults={defaults} options={options} onDone={() => setAdding(false)} />
           {collapsible && (
             <button type="button" className="muted mt-2 cursor-pointer underline" onClick={() => setAdding(false)}>
               Close
@@ -164,7 +167,7 @@ export function Records({
       ) : (
         <ul className={tile ? "grid grid-cols-1 gap-3 sm:grid-cols-2 xl:grid-cols-3" : "space-y-3"}>
           {rows.map((row) => (
-            <Item key={row.id} resource={resource} row={row} currency={currency} tile={tile} subtasks={subtasks.filter((t) => t.goalId === row.id)} />
+            <Item key={row.id} resource={resource} row={row} currency={currency} tile={tile} subtasks={subtasks.filter((t) => t.goalId === row.id)} options={options} />
           ))}
         </ul>
       )}
