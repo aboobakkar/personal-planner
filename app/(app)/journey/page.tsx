@@ -2,9 +2,9 @@ import { desc } from "drizzle-orm";
 import { JourneyOverview } from "@/components/journey-overview";
 import { PageHeader } from "@/components/page-header";
 import { Records } from "@/components/records";
-import { getDb } from "@/db";
 import { getOptions } from "@/db/options";
-import { goals, goalSubtasks, journal, pointEvents, reviews } from "@/db/schema";
+import { asUser } from "@/db/planner";
+import { goals, goalSubtasks, journal, pointEvents, reviews } from "@/db/planner-schema";
 import { getToday, PLANNER_YEAR } from "@/lib/config";
 import { addMonths } from "@/lib/dates";
 import { longestStreak, streak } from "@/lib/game";
@@ -13,15 +13,18 @@ import { goalProgress } from "@/lib/goals";
 export const metadata = { title: "Journey · 2027 Life Planner" };
 
 export default async function JourneyPage() {
-  const db = await getDb();
   const today = await getToday();
-  const [rows, earned, goalRows, subtasks, reviewed] = await Promise.all([
-    db.select().from(journal).orderBy(desc(journal.date), desc(journal.id)).limit(300),
-    db.select({ date: pointEvents.date, points: pointEvents.points }).from(pointEvents),
-    db.select({ id: goals.id, progress: goals.progress }).from(goals),
-    db.select({ goalId: goalSubtasks.goalId, isDone: goalSubtasks.isDone }).from(goalSubtasks),
-    db.select({ month: reviews.month }).from(reviews),
-  ]);
+  const [rows, earned, goalRows, subtasks, reviewed, options] = await asUser((scope) => {
+    const { tx, mine } = scope;
+    return Promise.all([
+      tx.select().from(journal).where(mine(journal)).orderBy(desc(journal.date), desc(journal.id)).limit(300),
+      tx.select({ date: pointEvents.date, points: pointEvents.points }).from(pointEvents).where(mine(pointEvents)),
+      tx.select({ id: goals.id, progress: goals.progress }).from(goals).where(mine(goals)),
+      tx.select({ goalId: goalSubtasks.goalId, isDone: goalSubtasks.isDone }).from(goalSubtasks).where(mine(goalSubtasks)),
+      tx.select({ month: reviews.month }).from(reviews).where(mine(reviews)),
+      getOptions(scope),
+    ]);
+  });
 
   const points = earned.reduce((n, e) => n + e.points, 0);
   const dates = earned.map((e) => e.date);
@@ -54,7 +57,7 @@ export default async function JourneyPage() {
       <PageHeader title="Journey" subtitle="How far you've climbed" />
       <JourneyOverview points={points} streakDays={streak(dates, today)} year={PLANNER_YEAR} elapsed={elapsed} months={months} milestones={milestones} />
       <h2 className="section-title">Moments and memories</h2>
-      <Records resource="journal" options={await getOptions()} rows={rows} defaults={{ date: today }} empty="Your story starts with the first entry." />
+      <Records resource="journal" options={options} rows={rows} defaults={{ date: today }} empty="Your story starts with the first entry." />
     </>
   );
 }

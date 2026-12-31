@@ -1,9 +1,9 @@
-import { and, desc, gte, lt } from "drizzle-orm";
+import { desc, gte, lt } from "drizzle-orm";
 import { MonthSwitcher } from "@/components/month-switcher";
 import { PageHeader } from "@/components/page-header";
 import { Records } from "@/components/records";
-import { getDb } from "@/db";
-import { transactions } from "@/db/schema";
+import { asUser } from "@/db/planner";
+import { transactions } from "@/db/planner-schema";
 import { CURRENCY, getToday } from "@/lib/config";
 import { addMonths, isMonth } from "@/lib/dates";
 
@@ -13,12 +13,13 @@ export default async function MoneyPage({ searchParams }: { searchParams: Promis
   const params = await searchParams;
   const today = await getToday();
   const month = isMonth(params.month) ? params.month : today.slice(0, 7);
-  const db = await getDb();
-  const rows = await db
-    .select()
-    .from(transactions)
-    .where(and(gte(transactions.date, `${month}-01`), lt(transactions.date, `${addMonths(month, 1)}-01`)))
-    .orderBy(desc(transactions.date), desc(transactions.id));
+  const rows = await asUser(({ tx, mine }) =>
+    tx
+      .select()
+      .from(transactions)
+      .where(mine(transactions, gte(transactions.date, `${month}-01`), lt(transactions.date, `${addMonths(month, 1)}-01`)))
+      .orderBy(desc(transactions.date), desc(transactions.id)),
+  );
 
   const sum = (kind: string) => rows.filter((r) => r.kind === kind).reduce((total, r) => total + r.amount, 0);
   const money = new Intl.NumberFormat("en-IN", { style: "currency", currency: CURRENCY, maximumFractionDigits: 0 });

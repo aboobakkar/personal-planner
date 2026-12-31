@@ -1,16 +1,18 @@
 import "server-only";
 import { asc, eq } from "drizzle-orm";
 import type { OptionGroup, Options } from "@/lib/options";
-import { getDb } from ".";
-import { plannerOptions } from "./schema";
+import type { Scope } from "./planner";
+import { plannerOptions } from "./planner-schema";
 
-export async function getOptionRows() {
-  const db = await getDb();
-  return db.select().from(plannerOptions).where(eq(plannerOptions.isActive, true)).orderBy(asc(plannerOptions.sortOrder), asc(plannerOptions.id));
-}
+export const getOptionRows = ({ tx, mine }: Scope) =>
+  tx
+    .select({ id: plannerOptions.id, groupKey: plannerOptions.groupKey, label: plannerOptions.label })
+    .from(plannerOptions)
+    .where(mine(plannerOptions, eq(plannerOptions.isActive, true)))
+    .orderBy(asc(plannerOptions.sortOrder), asc(plannerOptions.id));
 
-export async function getOptions(): Promise<Options> {
+export async function getOptions(scope: Scope): Promise<Options> {
   const options: Options = {};
-  for (const row of await getOptionRows()) (options[row.groupKey as OptionGroup] ??= []).push(row.label);
+  for (const row of await getOptionRows(scope)) (options[row.groupKey as OptionGroup] ??= []).push(row.label);
   return options;
 }

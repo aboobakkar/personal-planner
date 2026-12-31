@@ -1,6 +1,8 @@
+import { inspect } from "node:util";
 import { eq } from "drizzle-orm";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { sessions, users } from "@/db/auth-schema";
+import { goals } from "@/db/planner-schema";
 import { sessionFor } from "../session";
 import { admin, app, auth as db, empty } from "./setup";
 
@@ -20,20 +22,12 @@ vi.mock("next/navigation", () => ({
     throw new Error(`REDIRECT ${url}`);
   },
 }));
-const openPlanner = vi.hoisted(() => vi.fn());
-vi.mock("@/db/connect", async (original) => {
-  const real = await original<typeof import("@/db/connect")>();
-  // Counts only the single-user planner's own connection, which is the one opened without arguments.
-  return { ...real, connect: async (url?: string, options?: Parameters<typeof real.connect>[1]) => (!url && !options ? openPlanner() : real.connect(url, options)) };
-});
-
-const { currentUser, getAuth, requirePlanner, requireUser } = await import("@/lib/auth");
+const { currentUser, getAuth, requireUser } = await import("@/lib/auth");
 const { logout } = await import("@/app/session-actions");
-const { getDb } = await import("@/db");
+const { asUser } = await import("@/db/planner");
 const actions = await import("@/app/actions");
-const { getOptions } = await import("@/db/options");
 
-const [LOGIN, WELCOME] = ["REDIRECT /login", "REDIRECT /welcome"];
+const LOGIN = "REDIRECT /login";
 const as = (cookie: string) => void request.headers.set("cookie", cookie);
 async function signIn(email = "a@example.com") {
   const session = await sessionFor(await getAuth(), db, email);
@@ -45,8 +39,6 @@ beforeEach(async () => {
   await empty();
   request.headers.clear();
   request.set = [];
-  openPlanner.mockClear();
-  vi.unstubAllEnvs();
 });
 
 describe("requireUser", () => {
@@ -125,28 +117,19 @@ it("signing out ends this session only, and removes the cookie", async () => {
   await expect(logout()).rejects.toThrow(LOGIN);
 });
 
-describe("the planner, until its data is separated by user", () => {
-  const all = Object.entries(actions) as [string, () => Promise<unknown>][];
-  const doors: [string, () => Promise<unknown>][] = [...all, ["getDb", getDb], ["getOptions", getOptions], ["requirePlanner", requirePlanner]];
-  it.each(doors)("%s is closed to visitors and to signed-in people", async (_, run) => {
+describe("the planner", () => {
+  it.each([...Object.entries(actions), ["asUser", () => asUser(async () => {})]] as [string, () => Promise<unknown>][])("%s is closed without a session, before anything is read", async (_, run) => {
+    const opened = vi.spyOn(app, "transaction");
     await expect(run()).rejects.toThrow(LOGIN);
-    await signIn();
-    await expect(run()).rejects.toThrow(WELCOME);
-    expect(openPlanner).not.toHaveBeenCalled();
+    as("better-auth.session_token=made.up; planner_session=1893456000.aaaa");
+    await expect(run()).rejects.toThrow(LOGIN);
+    expect(opened).not.toHaveBeenCalled();
+    opened.mockRestore();
   });
-  it("cannot be opened by one setting, and never on Vercel", async () => {
-    expect(all.length).toBeGreaterThan(20);
+  it("does not repeat what people typed when the database reports a problem", async () => {
     await signIn();
-    const set = (test: string, dir: string, vercel: string) => {
-      vi.stubEnv("PLANNER_UNSCOPED_TEST", test);
-      vi.stubEnv("PLANNER_TEST_DB", dir);
-      vi.stubEnv("VERCEL", vercel);
-    };
-    for (const values of [["1", "", ""], ["", "memory://", ""], ["1", "memory://", "1"], ["true", "memory://", ""]] as const) {
-      set(values[0], values[1], values[2]);
-      await expect(getDb(), values.join()).rejects.toThrow(WELCOME);
-    }
-    set("1", "memory://", "");
-    expect((await requirePlanner()).email).toBe("a@example.com");
+    const error = await asUser(({ tx, userId }) => tx.insert(goals).values({ userId, year: 1999, title: "my secret" })).catch((e: Error) => e);
+    expect(inspect(error)).toContain("23503");
+    expect(inspect(error)).not.toMatch(/my secret|a@example/);
   });
 });

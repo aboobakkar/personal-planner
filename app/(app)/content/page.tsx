@@ -1,16 +1,16 @@
 import { desc } from "drizzle-orm";
 import { ContentBoard } from "@/components/content-board";
 import { PageHeader } from "@/components/page-header";
-import { getDb } from "@/db";
 import { getOptions } from "@/db/options";
-import { content } from "@/db/schema";
+import { asUser } from "@/db/planner";
+import { content } from "@/db/planner-schema";
 
 export const metadata = { title: "Content · 2027 Life Planner" };
 
 export default async function ContentPage() {
-  const db = await getDb();
-  const rows = await db.select().from(content).orderBy(desc(content.id));
-  const options = await getOptions();
+  const [rows, options] = await asUser((scope) =>
+    Promise.all([scope.tx.select().from(content).where(scope.mine(content)).orderBy(desc(content.id)), getOptions(scope)]),
+  );
   // Statuses since renamed or deleted keep their column while ideas still carry them.
   const statuses = [...new Set([...(options.content_status ?? []), ...rows.map((r) => r.status)])];
 

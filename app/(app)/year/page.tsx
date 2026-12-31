@@ -1,26 +1,27 @@
-import { and, asc, gte, like, lte, sql } from "drizzle-orm";
+import { asc, gte, like, lte, sql } from "drizzle-orm";
 import Link from "next/link";
 import { PageHeader } from "@/components/page-header";
 import { Records } from "@/components/records";
-import { getDb } from "@/db";
-import { monthPlans, pointEvents, reviews } from "@/db/schema";
+import { asUser } from "@/db/planner";
+import { monthPlans, pointEvents, reviews } from "@/db/planner-schema";
 import { PLANNER_YEAR } from "@/lib/config";
 import { addMonths, monthName } from "@/lib/dates";
 
 export const metadata = { title: "Year · 2027 Life Planner" };
 
 export default async function YearPage() {
-  const db = await getDb();
   const prefix = `${PLANNER_YEAR}-%`;
-  const [plans, activity, reviewed] = await Promise.all([
-    db.select().from(monthPlans).where(like(monthPlans.month, prefix)).orderBy(asc(monthPlans.month)),
-    db
-      .select({ month: sql<string>`to_char(${pointEvents.date}, 'YYYY-MM')`, points: sql<number>`sum(${pointEvents.points})::int`, days: sql<number>`count(distinct ${pointEvents.date})::int` })
-      .from(pointEvents)
-      .where(and(gte(pointEvents.date, `${PLANNER_YEAR}-01-01`), lte(pointEvents.date, `${PLANNER_YEAR}-12-31`)))
-      .groupBy(sql`1`),
-    db.select({ month: reviews.month }).from(reviews).where(like(reviews.month, prefix)),
-  ]);
+  const [plans, activity, reviewed] = await asUser(({ tx, mine }) =>
+    Promise.all([
+      tx.select().from(monthPlans).where(mine(monthPlans, like(monthPlans.month, prefix))).orderBy(asc(monthPlans.month)),
+      tx
+        .select({ month: sql<string>`to_char(${pointEvents.date}, 'YYYY-MM')`, points: sql<number>`sum(${pointEvents.points})::int`, days: sql<number>`count(distinct ${pointEvents.date})::int` })
+        .from(pointEvents)
+        .where(mine(pointEvents, gte(pointEvents.date, `${PLANNER_YEAR}-01-01`), lte(pointEvents.date, `${PLANNER_YEAR}-12-31`)))
+        .groupBy(sql`1`),
+      tx.select({ month: reviews.month }).from(reviews).where(mine(reviews, like(reviews.month, prefix))),
+    ]),
+  );
   const months = Array.from({ length: 12 }, (_, i) => addMonths(`${PLANNER_YEAR}-01`, i));
   const points = activity.reduce((n, a) => n + a.points, 0);
   const days = activity.reduce((n, a) => n + a.days, 0);

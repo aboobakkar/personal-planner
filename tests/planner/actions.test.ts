@@ -1,6 +1,6 @@
 import { beforeEach, expect, it } from "vitest";
 import { request, reset } from "./setup";
-import * as schema from "@/db/schema";
+import * as schema from "@/db/planner-schema";
 
 const actions = await import("@/app/actions");
 let db: Awaited<ReturnType<typeof reset>>;
@@ -36,8 +36,8 @@ it("reports invalid fields without saving", async () => {
 });
 
 it("gives sub-task points once and takes them back", async () => {
-  const [goal] = await db.insert(schema.goals).values({ title: "Run" }).returning();
-  await actions.addSubtask(goal.id, "Shoes");
+  await actions.saveRecord("goals", null, form({ title: "Run" }));
+  await actions.addSubtask(1, "Shoes");
   await actions.toggleSubtask(1, true);
   await actions.toggleSubtask(1, true);
   expect(await db.select().from(schema.pointEvents)).toMatchObject([{ source: "subtask:1", points: 5 }]);

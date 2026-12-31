@@ -4,7 +4,7 @@ import { beforeAll, describe, expect, it } from "vitest";
 import { connectMultiUser } from "@/db/multi-user";
 import { goals, planningYears } from "@/db/planner-schema";
 import { withUser } from "@/db/with-user";
-import { addUser, address, admin, app, auth, code, empty, invite, onServer, rows, signUp, YEAR } from "./setup";
+import { addUser, address, admin, app, auth, code, DIRECT, empty, invite, onServer, rows, signUp, YEAR } from "./setup";
 import { sessions, users } from "@/db/auth-schema";
 
 /** Needs real connections that are shared between people, so it runs only on a server: npm run test:server */
@@ -60,7 +60,7 @@ describe.runIf(onServer)("shared connections", () => {
     expect(usersPerConnection.size).toBe(2);
     for (const shared of usersPerConnection.values()) expect(shared.size).toBeGreaterThan(5);
     await expectNoLeftovers();
-  });
+  }, 30_000); // 600 transactions over two connections take about 5 seconds, which is also the usual limit
 
   const halfDone = sql`insert into goals (user_id, year, title) values (current_user_id(), ${YEAR}, 'half-done')`;
   it.each<[string, () => Promise<unknown>]>([
@@ -113,8 +113,8 @@ describe.runIf(onServer)("the app's connections", () => {
   it("are refused with swapped, administrator or half-set addresses", async () => {
     const connect = (change: object) => connectMultiUser({ ...env, ...change });
     await expect(connect({ PLANNER_DATABASE_URL: env.AUTH_DATABASE_URL })).rejects.toThrow("not planner_app");
-    await expect(connect({ AUTH_DATABASE_URL: address("planner_migrator", 55432), PLANNER_DATABASE_URL: address("planner_app", 55432) })).rejects.toThrow("not planner_auth");
-    await expect(connect({ PLANNER_DATABASE_URL: address("postgres", 55432), AUTH_DATABASE_URL: address("planner_auth", 55432) })).rejects.toThrow("administrator");
+    await expect(connect({ AUTH_DATABASE_URL: address("planner_migrator", DIRECT), PLANNER_DATABASE_URL: address("planner_app", DIRECT) })).rejects.toThrow("not planner_auth");
+    await expect(connect({ PLANNER_DATABASE_URL: address("postgres", DIRECT), AUTH_DATABASE_URL: address("planner_auth", DIRECT) })).rejects.toThrow("administrator");
     await expect(connect({ AUTH_DATABASE_URL: "" })).rejects.toThrow("Set both");
     await expect(connect({ NON_PRODUCTION_DB_HOSTS: "" })).rejects.toThrow("not listed");
   });

@@ -1,11 +1,10 @@
 import { eq, getTableName, sql } from "drizzle-orm";
 import { getTableConfig } from "drizzle-orm/pg-core";
 import { beforeEach, describe, expect, it } from "vitest";
-import * as old from "@/db/schema";
 import * as planner from "@/db/planner-schema";
 import { users } from "@/db/auth-schema";
 import { setUpAccount, STARTER_OPTIONS } from "@/db/starter";
-import { addUser, admin as db, code, empty, fill, migrate, rows, tables, tablesIn, YEAR } from "./setup";
+import { addUser, admin as db, code, empty, fill, migrate, rows, tables, YEAR } from "./setup";
 
 // These rules are tested as the administrator, whom row-level security does not bind: the tables alone must keep users apart.
 const [UNIQUE, FK, CHECK, MISSING] = ["23505", "23503", "23514", "23502"];
@@ -21,15 +20,9 @@ const countAll = async (userId: string) =>
   Object.fromEntries<number>(await Promise.all(tables.map(async (table) => [getTableName(table), (await rows<{ n: number }>(sql`select count(*)::int n from ${table} where user_id = ${userId}`))[0].n] as const)));
 
 describe("every planner table", () => {
-  it("is in the database, and holds at least what the current app stores", async () => {
+  it("is in the database", async () => {
     const inDatabase = (await rows<{ name: string }>(sql`select tablename as name from pg_tables where schemaname = 'public'`)).map((row) => row.name);
-    const next = new Map(tables.map((table) => [getTableName(table), getTableConfig(table)]));
-    expect(inDatabase).toEqual(expect.arrayContaining([...next.keys()]));
-    for (const table of tablesIn(old)) {
-      if (getTableName(table) === "settings") continue; // now preferences, planning_years and rate_limits
-      const columns = next.get(getTableName(table))?.columns.map((column) => column.name);
-      expect(columns, getTableName(table)).toEqual(expect.arrayContaining(getTableConfig(table).columns.map((column) => column.name)));
-    }
+    expect(inDatabase).toEqual(expect.arrayContaining(tables.map((table) => getTableName(table))));
   });
 
   it.each(tables.map((table) => [getTableName(table), table] as const))("%s belongs to a user in every rule", (_, table) => {
@@ -120,12 +113,6 @@ describe("a new account", () => {
     await db.transaction((tx) => setUpAccount(tx, a, { year: 2030 }));
     expect(await mine()).toEqual([]);
     expect(await db.select().from(planner.plannerOptions).where(eq(planner.plannerOptions.userId, b))).not.toEqual([]);
-  });
-  it("starts with the same choices as the current app", async () => {
-    // drizzle/0002 added them and 0003 renamed two of the content statuses.
-    const { readFileSync } = await import("node:fs");
-    const inOldApp = [...readFileSync("drizzle/0002_planner_options.sql", "utf8").matchAll(/\('(\w+)', '([^']+)', \d+\)/g)].map(([, group, label]) => `${group}:${{ Scheduled: "Ready", Published: "Posted" }[label] ?? label}`);
-    expect(Object.entries(STARTER_OPTIONS).flatMap(([group, labels]) => labels.map((label) => `${group}:${label}`))).toEqual(inOldApp);
   });
 });
 

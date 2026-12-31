@@ -15,7 +15,7 @@ type Tx = Pick<Database, "insert">;
 
 /**
  * Gives a new user preferences, a first planning year and the starter choices. Safe to call again: it then does nothing.
- * Must run in a transaction. Starter habits are not added here; people choose them during onboarding.
+ * Must run in a transaction. Starter habits are not added here; people add their own on Today.
  */
 export async function setUpAccount(tx: Tx, userId: string, { year, displayName = "" }: { year: number; displayName?: string }) {
   await tx.insert(planningYears).values({ userId, year }).onConflictDoNothing();

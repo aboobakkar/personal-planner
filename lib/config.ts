@@ -3,10 +3,6 @@ import { cookies } from "next/headers";
 import { todayIn } from "./dates";
 
 export const PLANNER_YEAR = 2027;
-const NAME = process.env.APP_NAME_GREETING || "ABOOBAKKAR";
-/** The greeting name until one is saved in Settings. All capitals would read as shouting. */
-export const defaultName = () =>
-  NAME === NAME.toUpperCase() ? NAME.toLowerCase().replace(/(^|[\s-])\p{L}/gu, (c) => c.toUpperCase()) : NAME;
 export const CURRENCY = process.env.APP_CURRENCY || "INR";
 
 /** The browser stores its time zone in a cookie; servers (Vercel) otherwise run in UTC. */

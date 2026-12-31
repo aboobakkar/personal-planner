@@ -1,10 +1,10 @@
-import { and, asc, gte, lt } from "drizzle-orm";
+import { asc, gte, isNull, lt } from "drizzle-orm";
 import Link from "next/link";
 import { MonthSwitcher } from "@/components/month-switcher";
 import { PageHeader } from "@/components/page-header";
 import { Records } from "@/components/records";
-import { getDb } from "@/db";
-import { events, tasks } from "@/db/schema";
+import { asUser } from "@/db/planner";
+import { events, tasks } from "@/db/planner-schema";
 import { getToday } from "@/lib/config";
 import { addDays, addMonths, formatDate, isDate, isMonth } from "@/lib/dates";
 
@@ -17,11 +17,12 @@ export default async function CalendarPage({ searchParams }: { searchParams: Pro
   const selected = isDate(params.day) ? params.day : today.startsWith(month) ? today : `${month}-01`;
   const [from, to] = [`${month}-01`, `${addMonths(month, 1)}-01`];
 
-  const db = await getDb();
-  const [monthEvents, monthTasks] = await Promise.all([
-    db.select().from(events).where(and(gte(events.date, from), lt(events.date, to))).orderBy(asc(events.date), asc(events.time)),
-    db.select().from(tasks).where(and(gte(tasks.dueDate, from), lt(tasks.dueDate, to))).orderBy(asc(tasks.id)),
-  ]);
+  const [monthEvents, monthTasks] = await asUser(({ tx, mine }) =>
+    Promise.all([
+      tx.select().from(events).where(mine(events, gte(events.date, from), lt(events.date, to))).orderBy(asc(events.date), asc(events.time)),
+      tx.select().from(tasks).where(mine(tasks, isNull(tasks.deletedAt), gte(tasks.dueDate, from), lt(tasks.dueDate, to))).orderBy(asc(tasks.id)),
+    ]),
+  );
 
   const days: string[] = [];
   for (let d = from; d < to; d = addDays(d, 1)) days.push(d);

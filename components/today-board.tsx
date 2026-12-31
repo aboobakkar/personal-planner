@@ -263,7 +263,7 @@ function TaskRow({ task, today, onToggle }: { task: Task; today: string; onToggl
   const remove = () =>
     start(async () => {
       const deleted = await deleteTask(task.id);
-      if (deleted) showToast({ text: `Deleted "${task.title}"`, action: { label: "Undo", run: () => start(() => restoreTask(deleted), { retry: true }) } });
+      if (deleted) showToast({ text: `Deleted "${task.title}"`, action: { label: "Undo", run: () => start(() => restoreTask(task.id), { retry: true }) } });
     }, { retry: true });
 
   if (mode === "edit") {

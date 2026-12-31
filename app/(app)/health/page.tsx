@@ -1,22 +1,23 @@
-import { asc, desc, gte, sql } from "drizzle-orm";
+import { asc, desc, gte } from "drizzle-orm";
 import { PageHeader } from "@/components/page-header";
 import { Records } from "@/components/records";
-import { getDb } from "@/db";
-import { habitLogs, habits, healthLogs } from "@/db/schema";
+import { asUser } from "@/db/planner";
+import { habitLogs, habits, healthLogs } from "@/db/planner-schema";
 import { getToday } from "@/lib/config";
 import { addDays, formatDate } from "@/lib/dates";
 
 export const metadata = { title: "Health · 2027 Life Planner" };
 
 export default async function HealthPage() {
-  const db = await getDb();
   const today = await getToday();
   const week = Array.from({ length: 7 }, (_, i) => addDays(today, i - 6));
-  const [rows, habitRows, logs] = await Promise.all([
-    db.select().from(healthLogs).orderBy(desc(healthLogs.date)).limit(120),
-    db.select().from(habits).orderBy(asc(habits.id)),
-    db.select().from(habitLogs).where(gte(habitLogs.date, sql`${week[0]}`)),
-  ]);
+  const [rows, habitRows, logs] = await asUser(({ tx, mine }) =>
+    Promise.all([
+      tx.select().from(healthLogs).where(mine(healthLogs)).orderBy(desc(healthLogs.date)).limit(120),
+      tx.select().from(habits).where(mine(habits)).orderBy(asc(habits.id)),
+      tx.select().from(habitLogs).where(mine(habitLogs, gte(habitLogs.date, week[0]))),
+    ]),
+  );
   const done = new Set(logs.map((l) => `${l.habitId}:${l.date}`));
 
   return (

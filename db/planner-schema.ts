@@ -3,7 +3,7 @@ import { bigint, boolean, check, date, foreignKey, index, integer, pgTable, prim
 import { users } from "./auth-schema";
 
 /**
- * Planner tables for the multi-user app. They take the place of schema.ts once the queries are converted.
+ * Planner tables.
  *
  * Every table has a user_id, every unique rule starts with it, and a child refers to its parent by user and id together, so
  * that it cannot belong to someone else's parent. tests/multi/schema.test.ts checks this for every table in this file.

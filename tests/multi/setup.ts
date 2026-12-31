@@ -1,14 +1,15 @@
 import { is, sql, type SQL } from "drizzle-orm";
 import { PgTable } from "drizzle-orm/pg-core";
 import { invites, users } from "@/db/auth-schema";
-import { connect, multiUserMigrations, type Database } from "@/db/connect";
+import { connect, type Database } from "@/db/connect";
 import { connectMultiUser, openEmbedded, rolesSql } from "@/db/multi-user";
 import * as planner from "@/db/planner-schema";
 
 /** Set by tests/multi/server.sh. The addresses are fixed, so these tests cannot be pointed at a hosted database. */
 export const onServer = process.env.MULTI_TEST_SERVER === "1";
-const DIRECT = 55432;
-const POOLED = 56432; // PgBouncer in transaction mode with 2 connections per role
+const NUMBER = process.env.SERVER_NUMBER === "1" ? 1 : 0;
+export const DIRECT = 55432 + NUMBER;
+const POOLED = 56432 + NUMBER; // PgBouncer in transaction mode with 2 connections per role
 export const address = (role: string, port = POOLED) => `postgres://${role}:test@127.0.0.1:${port}/planner`;
 
 async function openLocalServer() {
@@ -20,11 +21,11 @@ async function openLocalServer() {
   for (const role of ["migrator", "app", "auth", "maintenance"]) await setup.query(`alter role planner_${role} login password 'test'`);
   await setup.query("comment on database planner is 'planner-environment=development'");
   await setup.end();
-  const migrator = await connect(address("planner_migrator", DIRECT), { migrations: multiUserMigrations });
+  const migrator = await connect(address("planner_migrator", DIRECT), { environment: "development" });
   await migrator.migrate();
   return {
     migrate: migrator.migrate,
-    admin: (await connect(address("postgres", DIRECT))).db,
+    admin: (await connect(address("postgres", DIRECT), { environment: "development" })).db,
     // Through the same function, checks and pooler as the app.
     ...(await connectMultiUser({ PLANNER_DATABASE_URL: address("planner_app"), AUTH_DATABASE_URL: address("planner_auth"), NON_PRODUCTION_DB_HOSTS: "127.0.0.1", PLANNER_DB_PIPELINE: process.env.PIPELINE })),
   };

@@ -1,6 +1,6 @@
 import { beforeEach, expect, it } from "vitest";
 import { reset } from "./setup";
-import * as schema from "@/db/schema";
+import * as schema from "@/db/planner-schema";
 
 const actions = await import("@/app/actions");
 let db: Awaited<ReturnType<typeof reset>>;

@@ -2,10 +2,9 @@ import { mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { sql } from "drizzle-orm";
 import type { PGlite, Transaction } from "@electric-sql/pglite";
-import { multiUserMigrations, openServer, type Database } from "./connect";
-import { appEnvironment, DatabaseSafetyError, parseTarget } from "./environment";
+import { migrationsFolder, openServer, type Database } from "./connect";
+import { appEnvironment, checkPair, DatabaseSafetyError } from "./environment";
 
-/** Connections for the multi-user app. Sign-in uses them now; the planner pages follow in step 6 of the plan. */
 export type RuntimeRole = "planner_app" | "planner_auth";
 export type Connections = {
   /** Planner tables. Shows nothing except inside withUser. */
@@ -68,7 +67,7 @@ function lock(dir: string) {
   return () => rmSync(file, { force: true });
 }
 
-/** Where the embedded multi-user database lives. Never the folder of the single-user one. */
+/** Where the embedded database lives. Not .data/pglite, which still holds the data of the earlier single-user app. */
 export const embeddedDir = (testDir?: string) =>
   !testDir ? path.join(process.cwd(), ".data", "multi-user", "pglite") : testDir === "memory://" ? testDir : `${testDir}-multi`;
 
@@ -88,7 +87,7 @@ export async function openEmbedded(dir: string) {
   const runMigrations = async () => {
     await client.exec("set role planner_migrator");
     try {
-      await migrate(drizzle({ client }), { migrationsFolder: multiUserMigrations });
+      await migrate(drizzle({ client }), { migrationsFolder });
     } finally {
       await client.exec("reset role");
     }
@@ -106,18 +105,13 @@ export async function connectMultiUser(env: Record<string, string | undefined> =
     const { as, close } = await openEmbedded(embeddedDir(testDir));
     return { planner: as("planner_app"), auth: as("planner_auth"), close };
   }
-  if (!plannerUrl || !authUrl) throw new DatabaseSafetyError("Set both PLANNER_DATABASE_URL and AUTH_DATABASE_URL, or neither.");
-  const [a, b] = [parseTarget(plannerUrl, "PLANNER_DATABASE_URL"), parseTarget(authUrl, "AUTH_DATABASE_URL")];
-  if (a.server !== b.server || a.port !== b.port || a.database !== b.database) {
-    throw new DatabaseSafetyError("PLANNER_DATABASE_URL and AUTH_DATABASE_URL lead to different databases.");
-  }
-
+  checkPair(env);
   const environment = appEnvironment(env);
   // Sends the queries of one transaction together. Only for speed: everything works the same without it.
-  const planner = await openServer(plannerUrl, { environment, env, pipeline: env.PLANNER_DB_PIPELINE === "1" });
+  const planner = await openServer(plannerUrl!, { environment, env, pipeline: env.PLANNER_DB_PIPELINE === "1" });
   const opened = [planner];
   try {
-    const auth = await openServer(authUrl, { environment, env, max: 3 });
+    const auth = await openServer(authUrl!, { environment, env, max: 3 });
     opened.push(auth);
     await checkRole(planner.db, "planner_app");
     await checkRole(auth.db, "planner_auth");

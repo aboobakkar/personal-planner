@@ -1,7 +1,7 @@
 # Multi-user implementation plan
 
-Status on 2026-12-31: direction approved with revisions, which are included here. **Phase 0 is merged into `main` (pull request #6).
-Phase 1, steps 1 to 5 are done locally. Step 6 needs separate approval.** Nothing here has been applied to production.
+Status on 2027-01-01: direction approved with revisions, which are included here. **Phase 0 is merged into `main` (pull request #6).
+Phase 1, steps 1 to 6 are done locally. Step 7 needs separate approval.** Nothing here has been applied to production.
 
 ## Decisions
 
@@ -37,7 +37,7 @@ Phase 1, steps 1 to 5 are done locally. Step 6 needs separate approval.** Nothin
 A mistake in one layer must not expose data, because the next one still holds.
 
 1. **Session:** `requireUser()` checks the session in the database once per request. Every page and action calls it. `proxy.ts` only redirects quickly and is never the security check. Cookie caching stays off, so a disabled account stops at once.
-2. **Scoped queries:** `db/scoped/*` is the only code that may touch planner tables. The user comes from `requireUser()`, never from the browser. A lint rule blocks other imports. Someone else's id behaves like a missing record.
+2. **Scoped queries:** `asUser()` in `db/planner.ts` is the only way to planner tables. The user comes from `requireUser()`, never from the browser. A lint rule blocks other imports. Someone else's id behaves like a missing record.
 3. **RLS:** PostgreSQL itself hides and refuses other users' rows.
 4. **Constraints:** combined foreign keys such as `(user_id, goal_id)`, and unique rules per user.
 5. **Tests:** automated cross-user tests using the real runtime role.
@@ -123,7 +123,7 @@ A mistake in one layer must not expose data, because the next one still holds.
 - **A separate, empty Neon project**, not a branch of the current one. A normal Neon branch starts as a copy of its parent's data and roles. A new project has its own address and passwords, so the old app and all its deployments cannot reach it. Neon Free allows 100 projects.
 - **A fresh set of migrations** in `drizzle-multi/`, for an empty database. `user_id` is required from the start, with per-user unique rules, combined foreign keys, and points keyed by user and source. It includes the rights and row-level security, so they are in place before any data exists.
 - **Rules in the database itself:** an invite is needed and used up when an account is created; there is one owner, who cannot be deleted, disabled or demoted; disabling an account ends its sessions; one open priority per user.
-- The production migration command refuses a database with a different migration history. Step 6 points it at `drizzle-multi/`; from then on it cannot change the old database.
+- The production migration command refuses a database with a different migration history. It works with `drizzle-multi/` since step 6, so it cannot change the old database.
 - The local embedded database moves to a new folder in `.data/`. The old folder is left alone.
 - No scripts are written to copy, assign, compare or reconcile old records.
 
@@ -169,10 +169,10 @@ Local databases only. Every step ends with all tests passing.
 
 1. **Check the pattern first.** Done locally on 2026-12-31: it holds. The proof of concept has since become `db/with-user.ts` and `tests/multi`. Neon itself still needs checking, with separate approval.
 2. **Install Better Auth.** Done on 2026-12-31: `better-auth` 1.7.32, pinned, no plugins. Configuration in `lib/better-auth.ts`, tables described in `db/auth-schema.ts`, connected in step 5.
-3. **New schema.** Done on 2026-12-31, on empty local databases only: `db/planner-schema.ts`, `db/auth-schema.ts` and `drizzle-multi/`. It sits beside the current schema, so the app keeps working until step 6 switches the queries over. The old schema and `drizzle/` are removed then.
+3. **New schema.** Done on 2026-12-31, on empty local databases only: `db/planner-schema.ts`, `db/auth-schema.ts` and `drizzle-multi/`. The old schema and `drizzle/` were removed in step 6.
 4. **Roles and policies**, with a startup check of the runtime role. Done on 2026-12-31, on local databases only.
-5. **Google sign-in, sessions and `requireUser()`** replace the PIN on the multi-user branch. Done on 2026-12-31 with a simulated Google. The planner is closed to everyone until step 6, because its data is not yet separated by user: `getDb()`, the planner layout and every action lead to a welcome page. `main` keeps the PIN and stays deployable until launch.
-6. **Scoped queries, one area at a time:** tasks and habits, points, goals, money, health, content, calendar and reviews, vision, settings. Isolation tests come with each.
+5. **Google sign-in, sessions and `requireUser()`** replace the PIN on the multi-user branch. Done on 2026-12-31 with a simulated Google. `main` keeps the PIN and stays deployable until launch.
+6. **Scoped queries.** Done on 2027-01-01, on local databases only. Every page and action uses `asUser()`; an account gets its preferences, planning year and dropdown lists on first use. The old schema, `getDb()`, the welcome page and the test bypass are gone. The app does not read `DATABASE_URL`, and a Vercel build stops while the old settings are present. Two-user tests cover every page and action, with and without row-level security. A backup by `planner_maintenance` was restored and accepted by the migration command on a local PostgreSQL 18. Known: without pipelining, `pg` 8 warns once that queries sent together will need another way in `pg` 9; check this before that upgrade.
 7. **Per-user name, theme, currency, time zone and year**, replacing the fixed ones.
 8. **Measure** page speed against P0, then review.
 
@@ -209,7 +209,7 @@ One short, skippable page: preferred name, planning year, word of the year, time
 ## Acceptance criteria before the first invitation
 
 - All tests above pass on a real PostgreSQL server with the runtime roles.
-- No query on planner tables exists outside `db/scoped`.
+- No query on planner tables exists outside `asUser()`.
 - The runtime roles own nothing and cannot bypass RLS, checked on production itself.
 - An uninvited person cannot create an account through any endpoint.
 - Old deployments, the PIN and the old database password give no access to the new database.

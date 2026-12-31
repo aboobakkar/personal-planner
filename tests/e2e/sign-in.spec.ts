@@ -1,29 +1,28 @@
 import { readFileSync } from "node:fs";
 import AxeBuilder from "@axe-core/playwright";
 import { expect, test, type Page } from "@playwright/test";
-import { continueAs, person } from "./helpers";
+import { continueAs, person, quickAdd } from "./helpers";
 
-/** Runs against the app as this branch really is: sign-in works, and the planner is closed. */
 const PLANNER = ["/", "/journey", "/goals", "/content", "/money", "/health", "/reset", "/calendar", "/year", "/vision", "/settings"];
 const COOKIE = "better-auth.session_token";
 
-async function signIn(page: Page, name = "friend") {
+async function signIn(page: Page, name: string) {
   await page.goto("/login");
   await continueAs(page, person(name));
-  await expect(page.getByRole("heading", { level: 1 })).toHaveText(`Welcome, ${person(name).name}`);
+  await expect(page.getByRole("heading", { level: 1 })).toHaveText(new RegExp(`^Good .*, ${person(name).name}$`));
 }
 
 test("an invited person signs in, stays signed in, and signs out for good", async ({ page, context }) => {
   const problems: string[] = [];
   page.on("console", (m) => m.type() === "error" && problems.push(m.text()));
-  await signIn(page);
-  await expect(page).toHaveURL(/\/welcome$/);
-  await expect(page.getByText("friend@example.com")).toBeVisible();
+  await signIn(page, "newcomer");
+  await expect(page).toHaveURL(/3917\/$/);
   const cookie = (await context.cookies()).find(({ name }) => name === COOKIE)!;
   expect(cookie).toMatchObject({ httpOnly: true, sameSite: "Lax" });
   await page.goto("/login"); // nothing to do here when signed in
-  await expect(page).toHaveURL(/\/welcome$/);
+  await expect(page).toHaveURL(/3917\/$/);
 
+  await page.setViewportSize({ width: 1280, height: 900 });
   await page.getByRole("button", { name: "Sign out" }).click();
   await expect(page).toHaveURL(/\/login$/);
   expect((await context.cookies()).filter(({ name }) => name === COOKIE)).toEqual([]);
@@ -46,39 +45,58 @@ test("a stranger and an unverified address get the same answer, and a cancelled 
   expect((await context.cookies()).filter(({ name }) => name === COOKIE)).toEqual([]);
 });
 
-test("every planner page is closed, also without its layout", async ({ page }) => {
-  await signIn(page);
-  for (const path of PLANNER) {
-    expect((await page.request.fetch(path, { maxRedirects: 0 })).headers().location, path).toBe("/welcome");
-    // What the browser sends to fetch only the innermost part of a page it already has.
-    const segment = path.slice(1);
-    const tree = ["", { children: ["(app)", { children: segment ? [segment, { children: ["__PAGE__", {}, null, "refetch"] }] : ["__PAGE__", {}, null, "refetch"] }] }];
-    const ask = (url: string) => page.request.fetch(url, { maxRedirects: 0, headers: { rsc: "1", "next-router-state-tree": encodeURIComponent(JSON.stringify(tree)) } });
-    // Next.js first sends the browser to the same page with a cache key.
-    const part = await ask((await ask(path)).headers().location);
-    expect(`${part.headers().location ?? ""} ${await part.text()}`, path).toContain("/welcome");
+test("two people in two browsers see only their own planner", async ({ browser }) => {
+  test.slow(); // opens every page, for each of them
+  const [ann, bob] = [await (await browser.newContext()).newPage(), await (await browser.newContext()).newPage()];
+  for (const [page, name] of [[ann, "ann"], [bob, "bob"]] as const) {
+    await signIn(page, name);
+    await quickAdd(page, `${name}-task`);
+    await page.goto("/settings");
+    await page.getByLabel("Display name").fill(`${name}-name`);
+    await page.getByRole("button", { name: "Save" }).first().click();
+    await expect(page.getByRole("button", { name: "Saved ✓" })).toBeVisible();
   }
+  await ann.goto("/");
+  await ann.getByRole("checkbox", { name: "ann-task" }).click();
+  await expect(ann.getByText("Done! +10 points")).toBeVisible();
+  await Promise.all(([[ann, "ann", "bob", 10], [bob, "bob", "ann", 0]] as const).map(async ([page, name, other, points]) => {
+    for (const path of PLANNER) {
+      await page.goto(path);
+      await expect(page.getByRole("heading", { level: 1 })).toBeVisible();
+      expect(await page.content(), path).not.toContain(`${other}-`);
+    }
+    await page.goto("/");
+    await expect(page.getByRole("heading", { level: 1 })).toContainText(`${name}-name`);
+    await expect(page.getByRole("checkbox", { name: `${name}-task` })).toBeVisible();
+    await expect(page.getByText(`${points} points`, { exact: true })).toBeVisible();
+    await page.context().close();
+  }));
 });
 
-test("every server action is closed, and sign-out is the only other one", async ({ page, request, baseURL }) => {
-  const manifest = JSON.parse(readFileSync(".next/server/server-reference-manifest.json", "utf8")) as { node: Record<string, { filename: string; exportedName: string }> };
+test("no page part and no action answers without a session", async ({ request, baseURL }) => {
+  const cookie = `${COOKIE}=forged.AAAA`; // passes the quick look in proxy.ts
+  for (const path of PLANNER) {
+    // What the browser sends to fetch only the innermost part of a page, without the layout around it.
+    const segment = path.slice(1);
+    const tree = ["", { children: ["(app)", { children: segment ? [segment, { children: ["__PAGE__", {}, null, "refetch"] }] : ["__PAGE__", {}, null, "refetch"] }] }];
+    const ask = (url: string) => request.fetch(url, { maxRedirects: 0, headers: { cookie, rsc: "1", "next-router-state-tree": encodeURIComponent(JSON.stringify(tree)) } });
+    // Next.js first sends the browser to the same page with a cache key.
+    const part = await ask((await ask(path)).headers().location);
+    expect(`${part.headers().location ?? ""} ${await part.text()}`, path).toContain("/login");
+  }
+  const manifest = JSON.parse(readFileSync(".next/server/server-reference-manifest.json", "utf8")) as { node: Record<string, { exportedName: string }> };
   const actions = Object.entries(manifest.node);
-  const planner = actions.filter(([, action]) => action.filename === "app/actions.ts");
-  expect(actions.filter((action) => !planner.includes(action)).map(([, { exportedName }]) => exportedName)).toEqual(["logout"]);
-  expect(planner.length).toBeGreaterThan(20);
-  await signIn(page);
-  const call = (from: typeof request, id: string, cookie?: string) =>
-    from.post("/", { maxRedirects: 0, headers: { "next-action": id, origin: baseURL!, "content-type": "text/plain;charset=UTF-8", ...(cookie && { cookie }) }, data: "[]" });
-  for (const [id, { exportedName }] of planner) {
-    expect((await call(page.request, id)).headers()["x-action-redirect"], exportedName).toContain("/welcome");
-    expect((await call(request, id, `${COOKIE}=forged.AAAA`)).headers()["x-action-redirect"], exportedName).toContain("/login");
+  expect(actions.length).toBeGreaterThan(20);
+  for (const [id, { exportedName }] of actions) {
+    const answer = await request.post("/", { maxRedirects: 0, headers: { cookie, "next-action": id, origin: baseURL!, "content-type": "text/plain;charset=UTF-8" }, data: "[]" });
+    expect(answer.headers()["x-action-redirect"], exportedName).toContain("/login");
   }
 });
 
 test("made-up sessions and the old PIN open nothing", async ({ request }) => {
   const old = `planner_session=1893456000.${"a".repeat(64)}`;
   for (const cookie of ["", old, `${COOKIE}=forged.AAAA`, `__Secure-${COOKIE}=forged.AAAA`, `${old}; ${COOKIE}=x`]) {
-    for (const path of [...PLANNER, "/welcome"]) {
+    for (const path of PLANNER) {
       const response = await request.get(path, { maxRedirects: 0, headers: { cookie } });
       expect([response.status(), response.headers().location], `${path} ${cookie}`).toEqual([307, "/login"]);
     }
@@ -93,24 +111,16 @@ test("only the three sign-in addresses exist", async ({ request }) => {
 });
 
 for (const colorScheme of ["light", "dark"] as const) {
-  test(`login and welcome are accessible and fit every width in ${colorScheme}`, async ({ page }) => {
+  test(`the login page is accessible and fits every width in ${colorScheme}`, async ({ page }) => {
     await page.emulateMedia({ colorScheme, reducedMotion: "reduce" });
-    const check = async (name: string) => {
-      await page.evaluate(() => Promise.all(document.getAnimations().map((a) => a.finished.catch(() => {}))));
-      const { violations } = await new AxeBuilder({ page }).withTags(["wcag2a", "wcag2aa", "wcag21a", "wcag21aa", "wcag22aa"]).analyze();
-      expect(violations.map((v) => `${v.id}: ${v.nodes.map((n) => n.target.join(" ")).join(" | ")}`)).toEqual([]);
-      for (const width of [320, 390, 768, 1440]) {
-        await page.setViewportSize({ width, height: 850 });
-        expect(await page.evaluate(() => document.documentElement.scrollWidth - innerWidth), `${width}px`).toBeLessThanOrEqual(0);
-      }
-      await page.setViewportSize({ width: 390, height: 844 });
-      await page.screenshot({ path: `test-results/${name}-${colorScheme}.png` });
-    };
     const response = await page.goto("/login?error=signup_disabled");
     expect(response?.headers()["content-security-policy"]).toContain("'nonce-");
     await expect(page.getByRole("alert").getByText("by invitation only")).toBeVisible();
-    await check("login");
-    await signIn(page, "page");
-    await check("welcome");
+    const { violations } = await new AxeBuilder({ page }).withTags(["wcag2a", "wcag2aa", "wcag21a", "wcag21aa", "wcag22aa"]).analyze();
+    expect(violations.map((v) => `${v.id}: ${v.nodes.map((n) => n.target.join(" ")).join(" | ")}`)).toEqual([]);
+    for (const width of [320, 390, 768, 1440]) {
+      await page.setViewportSize({ width, height: 850 });
+      expect(await page.evaluate(() => document.documentElement.scrollWidth - innerWidth), `${width}px`).toBeLessThanOrEqual(0);
+    }
   });
 }

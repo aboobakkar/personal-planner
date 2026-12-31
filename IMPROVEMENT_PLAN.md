@@ -73,8 +73,10 @@ input and checkbox borders at least 3.2:1. This does not cover text placed direc
    - [x] Step 2, Better Auth 1.7.32 installed and configured, not connected to the app.
    - [x] Step 3, new multi-user schema and its own migrations in `drizzle-multi/`, beside the current ones.
    - [x] Step 4, database roles and row-level security, on local databases.
-   - [x] Step 5, Google sign-in, sessions and `requireUser()`; the planner is closed until step 6.
-   - [ ] Step 6, scoped queries, one area at a time.
+   - [x] Step 5, Google sign-in, sessions and `requireUser()`.
+   - [x] Step 6, every page and action limited to the signed-in user; old database code removed.
+   - [ ] Step 7, per-user name, theme, currency, time zone and year.
+   - [ ] Step 8, measure page speed against P0.
 4. [ ] Security tests on real PostgreSQL, and one backup and restore rehearsal (Phase 2).
 5. [ ] Onboarding and invite-only beta, then launch on the new database (Phases 3 and 4).
 6. [ ] P1: goal priority, money categories, budgets and the rest (Phase 5).
@@ -83,7 +85,7 @@ input and checkbox borders at least 3.2:1. This does not cover text placed direc
 Every step needs approval before it starts. Rules for all later migrations, P1 and P2:
 
 - Every new planner table has `user_id`, per-user unique rules, combined foreign keys to its parent, and row-level security.
-- Every new query lives in `db/scoped` and every new action is covered by the two-user tests.
+- Every new query runs in `asUser()` with `mine(...)`, and every new page and action is covered by the two-user tests.
 - New tables are added to the export, and account deletion is tested with them.
 - No fixed year, currency, name or time zone.
 - After launch, migrations work with the version that is live while they run.

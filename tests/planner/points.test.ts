@@ -1,7 +1,7 @@
 import { sql } from "drizzle-orm";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { request, reset } from "./setup";
-import * as schema from "@/db/schema";
+import * as schema from "@/db/planner-schema";
 
 const actions = await import("@/app/actions");
 let db: Awaited<ReturnType<typeof reset>>;
@@ -16,7 +16,7 @@ describe("tasks", () => {
   it("awards points once, however often the request arrives", async () => {
     await actions.addTask("Write", "today");
     await Promise.all([actions.toggleTask(1, true), actions.toggleTask(1, true), actions.toggleTask(1, true)]);
-    expect(await points()).toEqual([{ source: "task:1", points: 10, date: "2027-03-10" }]);
+    expect(await points()).toMatchObject([{ source: "task:1", points: 10, date: "2027-03-10" }]);
   });
 
   it("keeps the first completion date when a stale page repeats the request", async () => {
@@ -88,7 +88,7 @@ describe("habits", () => {
   it("counts for the day the page showed, even after midnight", async () => {
     request.today = "2027-03-11";
     await actions.toggleHabit(1, true, "2027-03-10");
-    expect(await db.select().from(schema.habitLogs)).toEqual([{ habitId: 1, date: "2027-03-10" }]);
+    expect(await db.select().from(schema.habitLogs)).toMatchObject([{ habitId: 1, date: "2027-03-10" }]);
     expect(await points()).toMatchObject([{ date: "2027-03-10", points: 5 }]);
   });
 

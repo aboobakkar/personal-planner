@@ -10,7 +10,7 @@ export default defineConfig({
     },
   },
   test: {
-    include: ["tests/{unit,db,multi}/**/*.test.ts"],
+    include: ["tests/{unit,db,multi,planner}/**/*.test.ts"],
     // Each file starts its own database, which is slow on a busy machine.
     hookTimeout: 30_000,
     maxWorkers: 3,
