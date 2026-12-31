@@ -14,8 +14,8 @@ async function contentSecurityPolicy() {
     `script-src 'self' 'nonce-${nonce}' ${await themeHashes} 'strict-dynamic'${dev ? " 'unsafe-eval'" : ""}`,
     // React and Radix set style attributes, which a nonce cannot cover.
     "style-src 'self' 'unsafe-inline'",
-    // Vision board pictures come from any address.
-    "img-src 'self' data: https: http:",
+    // Vision board pictures come from any https address.
+    "img-src 'self' data: https:",
     "object-src 'none'",
     "base-uri 'self'",
     "form-action 'self'",

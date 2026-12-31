@@ -136,6 +136,35 @@ test("no page part and no action answers without a session", async ({ request, b
   }
 });
 
+test("the next person on a shared browser finds nothing, not even with the Back button", async ({ page, request }) => {
+  await signIn(page, "dora");
+  await page.setViewportSize({ width: 1280, height: 900 });
+  await quickAdd(page, "dora-task");
+  const links = page.getByRole("navigation", { name: "All pages" });
+  await links.getByRole("link", { name: "Calendar" }).click();
+  await expect(page.getByText("dora-task")).toBeVisible();
+  const cookie = (await page.context().cookies()).map((c) => `${c.name}=${c.value}`).join("; ");
+  for (const path of ["/", "/calendar"]) expect((await request.get(path, { headers: { cookie } })).headers()["cache-control"], path).toMatch(/no-store/);
+
+  await page.getByRole("button", { name: "Sign out" }).click();
+  await expect(page).toHaveURL(/login/);
+  const nothing = async () => {
+    await page.waitForLoadState("networkidle");
+    expect(await page.content()).not.toContain("dora-");
+  };
+  for (let i = 0; i < 2; i++) {
+    await page.goBack();
+    await nothing();
+    await expect(page).toHaveURL(/login/);
+  }
+  await signIn(page, "erik");
+  await nothing();
+  await page.goBack();
+  await nothing();
+  const stored = await page.evaluate(async () => JSON.stringify([Object.entries(localStorage), Object.entries(sessionStorage), await Promise.all((await caches.keys()).map(async (key) => (await (await caches.open(key)).keys()).map((r) => r.url)))]));
+  expect(stored).not.toMatch(/dora|calendar/);
+});
+
 test("made-up sessions and the old PIN open nothing", async ({ request }) => {
   const old = `planner_session=1893456000.${"a".repeat(64)}`;
   for (const cookie of ["", old, `${COOKIE}=forged.AAAA`, `__Secure-${COOKIE}=forged.AAAA`, `${old}; ${COOKIE}=x`]) {

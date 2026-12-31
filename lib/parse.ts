@@ -26,7 +26,7 @@ export function parseField(field: Field, raw: unknown): Value {
     case "select":
       return field.options?.includes(text) ? text : fail("is not one of the choices");
     case "url":
-      return /^https?:\/\/\S+$/i.test(text) ? text : fail("must start with http:// or https://");
+      return /^https:\/\/\S+$/i.test(text) ? text : fail("must start with https://");
     case "int":
     case "decimal":
     case "money": {

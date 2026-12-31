@@ -1,5 +1,5 @@
 import { sql } from "drizzle-orm";
-import { bigint, boolean, check, index, integer, pgTable, text, timestamp, uniqueIndex, uuid } from "drizzle-orm/pg-core";
+import { bigint, boolean, check, date, index, integer, pgTable, text, timestamp, uniqueIndex, uuid } from "drizzle-orm/pg-core";
 
 /**
  * People and sign-in, for the multi-user app. The first five tables have the shape Better Auth expects, and the tests compare them.
@@ -23,6 +23,8 @@ export const users = pgTable(
     role: text("role", { enum: ["owner", "member"] }).notNull().default("member"),
     /** Setting this ends the person's sessions and prevents new ones. */
     disabledAt: time("disabled_at"),
+    /** The last day the person opened the app. Not the time, and nothing about what they did. */
+    lastActiveOn: date("last_active_on", { mode: "string" }),
     createdAt: createdAt(),
     updatedAt: updatedAt(),
   },
@@ -111,3 +113,6 @@ export const feedback = pgTable(
   { id: id(), userId: userId(), message: text("message").notNull(), page: text("page").notNull().default(""), handledAt: time("handled_at"), createdAt: createdAt() },
   (t) => [index("feedback_user").on(t.userId), check("feedback_length", sql`char_length(${t.message}) between 1 and 2000`)],
 );
+
+/** Only the id of a deleted account, for 35 days, so that restoring a backup does not bring the person back. Filled by a trigger. */
+export const deletedAccounts = pgTable("deleted_accounts", { id: uuid("id").primaryKey(), deletedAt: time("deleted_at").notNull().defaultNow() });

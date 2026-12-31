@@ -45,7 +45,7 @@ export const tables = tablesIn(planner);
 
 export const rows = async <T>(query: SQL, db: Pick<Database, "execute"> = admin) => ((await db.execute(query)) as unknown as { rows: T[] }).rows;
 /** Everything that refers to a user goes with them, in one statement and without the triggers that protect the owner. */
-export const empty = () => admin.execute(sql`truncate users, invites, verifications, rate_limits restart identity cascade`);
+export const empty = () => admin.execute(sql`truncate users, deleted_accounts, invites, verifications, rate_limits restart identity cascade`);
 /** The PostgreSQL error code, which drizzle wraps. */
 export const code = (run: Promise<unknown>) => run.then(() => "no error", (e: { code?: string; cause?: { code?: string } }) => e.cause?.code ?? e.code ?? String(e));
 

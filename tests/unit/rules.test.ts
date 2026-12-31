@@ -42,6 +42,7 @@ describe("form validation", () => {
   });
   it("rejects unsafe links and unknown choices", () => {
     expect(() => parseField({ name: "u", label: "Link", type: "url" }, "javascript:alert(1)")).toThrow();
+    expect(() => parseField({ name: "u", label: "Link", type: "url" }, "http://example.com/a.png")).toThrow("https://");
     expect(() => parseField({ name: "s", label: "Pick", type: "select", options: ["A"] }, "B")).toThrow();
     expect(() => parseField({ name: "t", label: "Title", type: "text", required: true }, "  ")).toThrow("required");
   });

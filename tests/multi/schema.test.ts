@@ -1,10 +1,13 @@
+import { cpSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import path from "node:path";
 import { eq, getTableName, sql } from "drizzle-orm";
 import { getTableConfig } from "drizzle-orm/pg-core";
 import { beforeEach, describe, expect, it } from "vitest";
 import * as planner from "@/db/planner-schema";
 import { users } from "@/db/auth-schema";
 import { setUpAccount, STARTER_OPTIONS } from "@/db/starter";
-import { addUser, admin as db, code, empty, fill, migrate, rows, tables, YEAR } from "./setup";
+import { addUser, admin as db, code, empty, fill, migrate, onServer, rows, tables, YEAR } from "./setup";
 
 // These rules are tested as the administrator, whom row-level security does not bind: the tables alone must keep users apart.
 const [UNIQUE, FK, CHECK, MISSING] = ["23505", "23503", "23514", "23502"];
@@ -121,4 +124,23 @@ it("running the migrations again changes nothing", async () => {
   const before = await history();
   await migrate();
   expect(await history()).toEqual(before);
+});
+
+it("a migration that fails halfway leaves nothing behind", async () => {
+  const folder = mkdtempSync(path.join(tmpdir(), "planner-"));
+  cpSync("drizzle-multi", folder, { recursive: true });
+  const journal = path.join(folder, "meta", "_journal.json");
+  const list = JSON.parse(readFileSync(journal, "utf8")) as { entries: { idx: number; when: number; tag: string }[] };
+  const last = list.entries.at(-1)!;
+  const [good, bad] = [1, 2].map((n) => ({ ...last, idx: last.idx + n, when: last.when + n, tag: `9${n}_test` }));
+  writeFileSync(journal, JSON.stringify({ ...list, entries: [...list.entries, good, bad] }));
+  writeFileSync(path.join(folder, `${good.tag}.sql`), "create table half_done (id int);");
+  writeFileSync(path.join(folder, `${bad.tag}.sql`), "alter table tasks add column extra int;\n--> statement-breakpoint\nselect 1 / 0;");
+  const state = () => rows(sql`select (select count(*)::int from drizzle.__drizzle_migrations) applied, to_regclass('half_done') as made,
+    (select count(*)::int from information_schema.columns where table_name = 'tasks' and column_name = 'extra') extra`);
+  const before = await state();
+  const { migrate: run } = onServer ? await import("drizzle-orm/node-postgres/migrator") : await import("drizzle-orm/pglite/migrator");
+  expect(await code(run(db as never, { migrationsFolder: folder }))).toBe("22012");
+  expect(await state()).toEqual(before);
+  expect(before).toMatchObject([{ made: null, extra: 0 }]);
 });

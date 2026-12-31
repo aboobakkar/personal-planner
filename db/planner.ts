@@ -7,6 +7,7 @@ import { deviceTimeZone } from "@/lib/config";
 import { isTimeZone, todayIn } from "@/lib/dates";
 import { getConnections } from "./connections";
 import { planningYears, preferences } from "./planner-schema";
+import { safeError } from "./safe-error";
 import { setUpAccount } from "./starter";
 import { withUser, type UserTx } from "./with-user";
 
@@ -31,12 +32,6 @@ export type Scope = {
   mine: (table: { userId: PgColumn }, ...conditions: (SQL | undefined)[]) => SQL | undefined;
   profile: Profile;
 };
-
-/** Database messages and drizzle's own quote what people typed, and errors end up in the server's log. Only the code is kept. */
-function withoutValues(error: unknown) {
-  if (!(error instanceof DrizzleQueryError)) return error;
-  return new Error(`Planner database error ${(error.cause as { code?: string } | undefined)?.code ?? "unknown"}`);
-}
 
 /**
  * The only way pages and actions reach planner data. The user comes from the session, never from the caller. Two locks keep people
@@ -69,7 +64,7 @@ export async function asUser<T>(work: (scope: Scope) => Promise<T>): Promise<T> 
       return work({ tx, userId: user.id, mine, profile });
     });
   } catch (error) {
-    throw withoutValues(error);
+    throw error instanceof DrizzleQueryError ? safeError("Planner database error", error) : error;
   }
 }
 
