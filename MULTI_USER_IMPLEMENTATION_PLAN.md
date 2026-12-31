@@ -7,11 +7,12 @@ Phase 1 has not started and needs separate approval.** Nothing here has been app
 
 1. **Sign-in library:** self-hosted Better Auth with the existing Next.js, Drizzle and PostgreSQL. Check for the newest patched stable version just before installing.
 2. **Sign-in method:** Google only for the invite-only beta. Email codes can follow once there is a domain to send from.
-3. **Owner:** the owner's Google address is asked for privately before the migration and typed into a command. It is never in code, documents or logs. Data is tied to an internal user id that never changes, not to the address.
+3. **Owner:** the owner's Google address is asked for privately before launch and typed into a command. It is never in code, documents or logs. Data is tied to an internal user id that never changes, not to the address.
 4. **Row-level security (RLS):** required before the first outside user joins.
 5. **Backups:** verified full dumps, encrypted, stored off-site, with fixed retention and restore tests.
 6. **Database safety:** first, as a separate small pull request (Phase 0).
 7. **Hosting and size:** one deployment and one shared Neon database on Vercel, for about 5 to 20 invited people. No public registration and no extra paid services unless measured use justifies them.
+8. **Fresh start:** the multi-user app gets a new, empty database. Existing records are not moved, because the owner can easily enter them again. The current production database stays untouched until the owner approves retiring it.
 
 ## Current architecture findings
 
@@ -54,7 +55,7 @@ A mistake in one layer must not expose data, because the next one still holds.
 
 - `withUser(userId, work)` opens a transaction, runs `set_config('app.user_id', <id>, true)` and then the queries. `true` limits the value to that transaction. Neon documents this form as safe with its pooling and warns against the session-wide form.
 - Each planner table has `ENABLE` and `FORCE ROW LEVEL SECURITY`, and separate policies for `SELECT`, `INSERT`, `UPDATE` and `DELETE`. `USING` limits which rows can be seen or changed, and `WITH CHECK` stops a row being created for, or handed to, someone else. An unset or empty value matches no rows, so a forgotten context fails closed.
-- `FORCE` also applies to the owner. Backups and data migrations need a path that is allowed to bypass it. Confirm on a Neon development branch which role has that right; `pg_dump` stops with an error instead of silently leaving rows out.
+- `FORCE` also applies to the owner of the tables. Backups, and any later migration that changes rows, need a path that is allowed to bypass it. Confirm on a Neon development branch which role has that right; `pg_dump` stops with an error instead of silently leaving rows out.
 - If Neon's pooler, the driver or Better Auth turns out not to fit this pattern, work stops and the alternatives are presented first. No workaround is built without approval.
 - Cost: a page's queries share one connection and add a few round trips. Measure this in Phase 1 against the P0 figures.
 - The embedded local database runs as a superuser, which ignores RLS. `withUser` therefore switches to `planner_app` there, and the RLS tests also run on a real PostgreSQL server.
@@ -64,11 +65,11 @@ A mistake in one layer must not expose data, because the next one still holds.
 - **Owned directly (`user_id` required):** tasks, habits, journal, goals, content, transactions, health logs, reviews, events, month plans, vision items, dropdown options, points.
 - **Owned through a parent, and also carrying `user_id`:** habit logs (habit) and goal sub-tasks (goal).
 - **New, one row per user:** preferences (name, theme, currency, time zone, active year, "hide completed", onboarding done).
-- **New, one row per user and year:** planning years (year and word of the year). Goals gain a year; reviews and month plans already contain it. Existing goals get 2027. No screen or rule may assume a fixed year.
+- **New, one row per user and year:** planning years (year and word of the year). Goals gain a year; reviews and month plans already contain it. No screen or rule may assume a fixed year.
 - **Sign-in tables (`planner_auth` only):** user, session, account, verification, rate limit, invites.
 - **Feedback:** written by its author, read by the admin.
 - **Calculated, never stored:** levels, streaks and goal progress.
-- **System only:** `settings`, unreachable for the runtime roles and removed much later with separate approval.
+- **Dropped from the new schema:** `settings`. Preferences and Better Auth's rate limits replace it.
 
 ## P0 work that must change
 
@@ -107,47 +108,44 @@ A mistake in one layer must not expose data, because the next one still holds.
 
 ## Backups
 
-- Take a full `pg_dump` over the direct address before every production step, and weekly once others use the app. Neon advises against dumping through the pooled address.
+- Take a full `pg_dump` over the direct address before every production migration once the database holds data, and weekly once others use the app. Neon advises against dumping through the pooled address.
 - Encrypt each dump on the machine that makes it. Store it in a different provider's account from the database, with the key in a password manager and not beside the dump.
 - Restoring production always needs the owner's approval, and goes into a separate branch or database first.
-- A backup counts only after it has been restored into a local, isolated PostgreSQL and its row counts and totals match. Repeat this monthly during the beta.
+- A backup counts only after it has been restored into a local, isolated PostgreSQL and its row counts match. Repeat this monthly during the beta.
 - Before inviting anyone, choose between Neon Free (6 hours of history, so up to a week could be lost) and a paid plan with 7 days.
 
-## Database changes
+## New database
 
-1. **Expand:** new tables, roles and an empty `user_id` on the 15 planner tables; per-user unique rules beside the old ones; indexes starting with `user_id`. The live app keeps working.
-2. **Assign:** give all existing rows to the owner, and copy the name and word into preferences. One transaction, safe to repeat, and it stops unless the owner account is the only one.
-3. **Enforce:** `user_id` required, combined foreign keys, the five single-person rules replaced, points keyed by user and source, RLS on and forced.
+- **A separate, empty Neon project**, not a branch of the current one. A normal Neon branch starts as a copy of its parent's data and roles. A new project has its own address and passwords, so the old app and all its deployments cannot reach it. Neon Free allows 100 projects.
+- **A fresh first migration** replaces the four existing ones on the multi-user branch. `user_id` is required from the start, with per-user unique rules, combined foreign keys, points keyed by user and source, and RLS on and forced.
+- The production migration command already refuses a database with a different migration history, so it cannot change the old database by mistake.
+- The local embedded database moves to a new folder in `.data/`. The old folder is left alone.
+- No scripts are written to copy, assign, compare or reconcile old records.
 
-No column with data is dropped. Row counts, points, money totals, streak and level are compared before and after; any difference cancels the step.
+## Launch
 
-## Production cutover
+Each step needs approval. Until step 4, the current app keeps running on its own database.
 
-Each lettered phase needs its own approval. The whole sequence is rehearsed first on an isolated PostgreSQL server.
+1. **Create** the Neon project, its label, the first migration and the roles. Check on the real server that the runtime roles cannot bypass RLS.
+2. **Set Vercel's Production settings:** the new runtime addresses, a new `AUTH_SECRET` and the Google sign-in keys. Remove `DATABASE_URL` and `APP_PASSWORD`. The new app uses new variable names, so it cannot start on the old database.
+3. **Create the owner invite** with a command into which the owner types their address.
+4. **Deploy.** The owner signs in, completes onboarding and uses the app for a few days.
+5. **Restore a backup** once, then open invitations when every acceptance criterion passes.
+6. **Retire the old database** later, only with the owner's explicit approval.
 
-- **A. Preparation:** finish the ownership matrix, the list of unscoped queries and actions, and the rehearsal. *Rollback: none needed.*
-- **B. Backup:** take a dump, restore it locally and take a Neon snapshot (Free allows one). Record row counts, points, streak, level, money totals and preferences; these are the pass marks for step E. *Rollback: none needed.*
-- **C. Expand** the schema. *Rollback: leave it; the live app ignores the additions.*
-- **D. Owner account:** deploy the new version without the public address, in a setup mode that allows only sign-in. The owner's address is typed into a command, which creates the one owner invite. After signing in, the owner confirms the account by its internal id. Rows are assigned here a first time, repeatably. *Rollback: clear `user_id` and remove that account.*
-- **E. Cutover**, in a short maintenance window:
-  1. Show a maintenance page, then change the legacy database password and end open connections. Every old deployment loses access at once, so no late write can slip in. *Rollback: give the old version the new password and redeploy it.*
-  2. Take and verify a second dump.
-  3. Assign the remaining rows and compare with B. *Rollback: the transaction undoes itself.*
-  4. Enforce ownership, per-user rules and RLS, then verify RLS as `planner_app`. *Rollback: restore the dump from E2; nothing was written since.*
-  5. Open the multi-user version with the runtime roles. Remove `APP_PASSWORD`, change `AUTH_SECRET`, and remove the legacy address from Vercel. *Rollback: fix forward. Restoring E2 loses anything written since.*
-- **F. Old deployments:** open earlier production and preview URLs and confirm they show no data and the PIN does nothing. New environment variables do not reach old deployments, which is why the password is changed. Also turn on deployment protection where the plan allows, and delete deployments that are no longer needed.
-- **G. Owner check:** tasks, habits, goals, content, money, health, calendar, reviews, vision board, settings, points, streak and level, by script and by the owner, over several days.
-- **H. Open invitations** only when every acceptance criterion passes.
+**Rollback before anyone is invited:** return to the previous Vercel deployment. It still has its own settings and the untouched old database.
 
-**After the first outside user joins, never return to the single-user app.** It would show everyone's data to anyone with the PIN. Fix forward, or roll back only to another multi-user version. If data must be recovered, restore into a separate database and copy back only the affected user's rows, so nobody else loses anything.
+**Rollback after the first outside user joins:** only to another multi-user version, or fix forward. The old app cannot show anyone else's data, but it would lock everyone out and show old records. To recover data, restore into a separate database and copy back only the affected user's rows.
+
+**Old deployments** keep working with the PIN on the old database until it is retired. They hold only the owner's old records.
 
 ## Phases
 
 - **Phase 0, database safety (small, low risk):** done on a branch, awaiting review.
-- **Phase 1, foundation (large, high risk):** Better Auth, roles, RLS, `withUser`, scoped queries, preferences, planning years. Local only.
-- **Phase 2, migration and security tests (medium, high risk):** full cutover and every rollback, rehearsed locally.
+- **Phase 1, foundation (large, high risk):** new schema, Better Auth, roles, RLS, `withUser`, scoped queries, preferences, planning years. Local only.
+- **Phase 2, security tests (small to medium, medium risk):** full isolation, connection pool and session tests on real PostgreSQL, and one backup and restore rehearsal.
 - **Phase 3, beta features (medium, medium risk):** invites, onboarding, admin, feedback, export, deletion, privacy page.
-- **Phase 4, production cutover (medium, high risk):** steps A to H above.
+- **Phase 4, launch (small, medium risk):** the six steps above.
 - **Phase 5, P1** and **Phase 6, P2:** the original roadmap, built on this foundation. P2 follows feedback from real users.
 
 Each phase has its own branch and pull request, and stops for approval.
@@ -155,7 +153,7 @@ Each phase has its own branch and pull request, and stops for approval.
 ### Phase 0: what it does
 
 - Builds never change a database. A production build without a database setting stops, and so does a preview with an unknown database.
-- Production migrations have their own command and address. It checks the Neon branch, the database label, that the role owns the tables, the migration history, and that a dump less than 24 hours old was restored successfully. Then a person types a confirmation, and the result is reported as succeeded or failed.
+- Production migrations have their own command and address. The backup check is skipped for an empty database, so it does not slow the first setup. For later migrations, the command checks the Neon branch, the database label, that the role owns the tables, the migration history, and that a dump less than 24 hours old was restored successfully. Then a person types a confirmation, and the result is reported as succeeded or failed.
 - Outside the live app, two independent checks must pass: the address (allowlist, Neon branch name, matching pooled and direct addresses, no hidden overrides) and a label stored in the database. An unlabelled database counts as production. On Neon, a label counts only on the branch it was written for.
 - Still shared until Phase 1: the app and migrations use the same database role. The separate migration address keeps it out of builds, but the role itself is not yet limited.
 - The page-size trim suggested earlier is left out, because this phase covers safety only.
@@ -166,9 +164,9 @@ Local databases only. Every step ends with all tests passing.
 
 1. **Check the pattern first.** On a local PostgreSQL server behind PgBouncer in transaction mode, prove RLS with `withUser`, including rollbacks and cancelled queries. Stop here if it does not hold. A Neon development branch needs separate approval.
 2. **Install Better Auth** at the newest patched stable version, after listing the exact packages for approval.
-3. **Schema:** sign-in tables, preferences, planning years, and `user_id` on the 15 tables, as an expand-only migration.
+3. **New schema** as one fresh first migration, on empty local databases.
 4. **Roles and policies**, with a startup check of the runtime role.
-5. **Google sign-in, sessions and `requireUser()`**, behind a setting that is off. The PIN stays the way in until the cutover.
+5. **Google sign-in, sessions and `requireUser()`** replace the PIN on the multi-user branch. `main` keeps the PIN and stays deployable until launch.
 6. **Scoped queries, one area at a time:** tasks and habits, points, goals, money, health, content, calendar and reviews, vision, settings. Isolation tests come with each.
 7. **Per-user name, theme, currency, time zone and year**, replacing the fixed ones.
 8. **Measure** page speed against P0, then review.
@@ -188,10 +186,10 @@ One short, skippable page: preferred name, planning year, word of the year, time
 - **Direct action calls:** each server action called without a session, with an ended session, and with another user's ids.
 - **Invites:** uninvited, unverified, expired, revoked, reused, and many simultaneous attempts on one invite; interrupted sign-ups; every sign-in endpoint.
 - **Accounts:** a disabled account is refused on its next request; the sole owner cannot be removed.
-- **After migration:** the PIN, old cookies and old deployments give no access.
+- **Old sign-in:** the PIN and old cookies give no access to the new app.
 - **Shared device:** one person signs out and another signs in; nothing of the first is visible, including with the Back button.
-- **Backups:** restore, compare, and re-delete accounts removed since the dump.
-- **Migration:** nothing lost, totals unchanged, a repeated run changes nothing, and a failed run rolls back.
+- **Backups:** restore, compare row counts, and re-delete accounts removed since the dump.
+- **Migrations:** the first one builds an empty database, a repeated run changes nothing, and a failed run rolls back.
 - **Browser:** two people at once, sessions on several devices, separate themes and preferences, onboarding on phone and desktop, export and deletion.
 - **Data:** synthetic only, in isolated databases, never production.
 - **Existing tests** keep passing. Google is replaced by a stand-in locally, so real Google sign-in is checked by hand.
@@ -208,9 +206,8 @@ One short, skippable page: preferred name, planning year, word of the year, time
 - All tests above pass on a real PostgreSQL server with the runtime roles.
 - No query on planner tables exists outside `db/scoped`.
 - The runtime roles own nothing and cannot bypass RLS, checked on production itself.
-- The owner's totals, streak, level and settings are the same as before the migration.
 - An uninvited person cannot create an account through any endpoint.
-- Old deployments, the PIN and the legacy database password give no access.
+- Old deployments, the PIN and the old database password give no access to the new database.
 - A backup has been restored, and account deletion holds after a restore.
 - Export and deletion work without help, and the privacy page is published.
 - No admin page, log or error report shows planner content.
@@ -218,14 +215,13 @@ One short, skippable page: preferred name, planning year, word of the year, time
 
 ## Still to confirm
 
-- The owner's Google address (asked for privately, before Phase 4).
+- The owner's Google address (asked for privately, at launch).
 - Neon Free or paid, and where encrypted dumps are stored.
-- Which Vercel environments have the production `DATABASE_URL`, and whether earlier deployments can be opened by anyone with the link.
-- Which Neon role may bypass RLS for dumps, and whether branches copy the database label.
-- Whether Vercel can hold a production deployment back from the public address in this project (cutover step 3).
+- Which Vercel environments have the production `DATABASE_URL`, so that previews can be kept away from it.
+- Which Neon role may bypass RLS for dumps.
 - Whether Google shows a warning screen to new users.
 - Better Auth on this exact Next.js version: requirements match, but it is not installed.
 
 ## Sources
 
-[Better Auth database hooks](https://better-auth.com/docs/concepts/database), [Drizzle adapter](https://better-auth.com/docs/adapters/drizzle), [users and accounts](https://better-auth.com/docs/concepts/users-accounts), [November 2026 security release](https://vercel.com/kb/bulletin/better-auth-november-2026-security-release.md), [Auth.js joins Better Auth](https://better-auth.com/blog/authjs-joins-better-auth), [Neon roles](https://neon.com/docs/manage/roles), [Neon pooling](https://neon.com/docs/connect/connection-pooling), [Neon pg_dump](https://neon.com/docs/manage/backup-pg-dump), [Neon plans](https://neon.com/docs/introduction/plans), [Vercel Hobby](https://vercel.com/docs/plans/hobby)
+[Better Auth database hooks](https://better-auth.com/docs/concepts/database), [Drizzle adapter](https://better-auth.com/docs/adapters/drizzle), [users and accounts](https://better-auth.com/docs/concepts/users-accounts), [November 2026 security release](https://vercel.com/kb/bulletin/better-auth-november-2026-security-release.md), [Auth.js joins Better Auth](https://better-auth.com/blog/authjs-joins-better-auth), [Neon roles](https://neon.com/docs/manage/roles), [Neon pooling](https://neon.com/docs/connect/connection-pooling), [Neon pg_dump](https://neon.com/docs/manage/backup-pg-dump), [Neon plans](https://neon.com/docs/introduction/plans), [Neon branches](https://neon.com/docs/introduction/branching), [Vercel Hobby](https://vercel.com/docs/plans/hobby)

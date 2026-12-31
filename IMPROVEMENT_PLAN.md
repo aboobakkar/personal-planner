@@ -9,6 +9,7 @@ Working record for the improvement project. Newest results are at the bottom of 
 - Deleting a completed task or sub-task keeps the points it earned.
 - P0 needs no database migration and rewrites no existing rows.
 - The planner becomes multi-user before P1. Design and decisions: `MULTI_USER_IMPLEMENTATION_PLAN.md`.
+- The multi-user app starts with a new, empty Neon database. Today's records are not moved, and the current production database stays untouched until its retirement is approved.
 - Builds never change a database. Production migrations are a separate command with their own address, a verified backup and a typed confirmation.
 
 ## P0 checklist
@@ -68,8 +69,8 @@ input and checkbox borders at least 3.2:1. This does not cover text placed direc
 2. [x] P0 pull request (#5), merged and live.
    - [ ] 2a. Phase 0, database safety: implemented on `feature/phase-0-database-safety`, awaiting review.
 3. [ ] Multi-user foundation: sign-in, database roles, row-level security, scoped queries (Phase 1).
-4. [ ] Local migration rehearsal and security testing (Phase 2).
-5. [ ] Onboarding and invite-only beta, then the production cutover (Phases 3 and 4).
+4. [ ] Security tests on real PostgreSQL, and one backup and restore rehearsal (Phase 2).
+5. [ ] Onboarding and invite-only beta, then launch on the new database (Phases 3 and 4).
 6. [ ] P1: goal priority, money categories, budgets and the rest (Phase 5).
 7. [ ] P2, after feedback from real users (Phase 6).
 
@@ -79,7 +80,7 @@ Every step needs approval before it starts. Rules for all later migrations, P1 a
 - Every new query lives in `db/scoped` and every new action is covered by the two-user tests.
 - New tables are added to the export, and account deletion is tested with them.
 - No fixed year, currency, name or time zone.
-- Migrations work with the version that is live while they run.
+- After launch, migrations work with the version that is live while they run.
 
 The P0 page-size increase (338 to 354 KB in a second measurement at 390px) comes mostly from new features and from drawing the landscape
 twice. Drawing it once is an optional P1 task.
