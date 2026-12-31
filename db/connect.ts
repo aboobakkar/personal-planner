@@ -23,6 +23,12 @@ export async function seed(db: Database) {
   });
 }
 
+/** Set only by the tests. It wins over every connection string, so a test run can never reach a hosted database. */
+const testDir = () => process.env.PLANNER_TEST_DB;
+
+/** A hosted database is set up with `npm run db:setup`; the embedded one sets itself up. */
+export const isEmbedded = () => Boolean(testDir()) || !process.env.DATABASE_URL;
+
 /**
  * With a URL: any Postgres (Neon, Supabase, local) through node-postgres.
  * Without one: an embedded Postgres (PGlite) stored in .data/, migrated and seeded automatically.
@@ -30,7 +36,7 @@ export async function seed(db: Database) {
 export async function connect(
   url = process.env.DATABASE_URL,
 ): Promise<{ db: Database; close: () => Promise<void>; migrate: () => Promise<void> }> {
-  if (url) {
+  if (url && !testDir()) {
     const { Pool } = await import("pg");
     const { attachDatabasePool } = await import("@vercel/functions");
     const { drizzle } = await import("drizzle-orm/node-postgres");
@@ -58,9 +64,9 @@ export async function connect(
   const { PGlite } = await import("@electric-sql/pglite");
   const { drizzle } = await import("drizzle-orm/pglite");
   const { migrate } = await import("drizzle-orm/pglite/migrator");
-  const dir = path.join(process.cwd(), ".data");
-  mkdirSync(dir, { recursive: true });
-  const client = new PGlite(path.join(dir, "pglite"));
+  const dir = testDir() ?? path.join(process.cwd(), ".data", "pglite");
+  if (dir !== "memory://") mkdirSync(path.dirname(dir), { recursive: true });
+  const client = new PGlite(dir);
   const db = drizzle(client, { schema });
   return { db, close: () => client.close(), migrate: () => migrate(db, { migrationsFolder }) };
 }

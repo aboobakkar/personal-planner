@@ -1,10 +1,11 @@
 "use client";
 
-import { useState, useTransition } from "react";
+import { useState } from "react";
 import { saveRecord } from "@/app/actions";
 import type { Options } from "@/lib/options";
 import { RESOURCES, type Field, type ResourceName, type Row } from "@/lib/resources";
 import { Select } from "./ui/select";
+import { useSave } from "./use-save";
 
 function initialValue(field: Field, row: Row | undefined, defaults: Record<string, string>, choices: string[]) {
   const value = row ? row[field.name] : defaults[field.name];
@@ -53,7 +54,7 @@ export function RecordForm({
   /** One column, for narrow containers. */
   stacked?: boolean;
 }) {
-  const [pending, start] = useTransition();
+  const [pending, start] = useSave();
   const [message, setMessage] = useState<{ error: boolean; text: string }>();
   const { fields, noun } = RESOURCES[resource];
 
@@ -92,7 +93,7 @@ export function RecordForm({
           </button>
         )}
         {message && (
-          <p role="status" className={`text-sm ${message.error ? "text-rose-700 dark:text-rose-300" : "text-emerald-800 dark:text-emerald-300"}`}>
+          <p role="status" className={`text-sm ${message.error ? "text-rose-800 dark:text-rose-200" : "text-emerald-800 dark:text-emerald-300"}`}>
             {message.text}
           </p>
         )}

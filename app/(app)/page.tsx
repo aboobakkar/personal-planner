@@ -1,9 +1,9 @@
-import { asc, eq, gte, or, sql } from "drizzle-orm";
+import { asc, eq, or, sql } from "drizzle-orm";
 import { TodayBoard } from "@/components/today-board";
 import { getDb } from "@/db";
 import { events, habitLogs, habits, pointEvents, settings, tasks } from "@/db/schema";
 import { defaultName, getTimeZone, PLANNER_YEAR } from "@/lib/config";
-import { addDays, addMonths, hourIn, monthName, todayIn } from "@/lib/dates";
+import { addMonths, hourIn, monthName, todayIn } from "@/lib/dates";
 
 export default async function TodayPage() {
   const db = await getDb();
@@ -15,11 +15,11 @@ export default async function TodayPage() {
   const [wordRow, nameRow, taskRows, habitRows, logs, [total], dates, eventRows] = await Promise.all([
     db.select().from(settings).where(eq(settings.key, "word")),
     db.select().from(settings).where(eq(settings.key, "name")),
-    // Open tasks (including overdue ones), anything finished today, and tomorrow's.
+    // Everything open, whenever it is due, and anything finished today.
     db
       .select()
       .from(tasks)
-      .where(or(eq(tasks.done, false), eq(tasks.doneDate, today), gte(tasks.dueDate, addDays(today, 1))))
+      .where(or(eq(tasks.done, false), eq(tasks.doneDate, today)))
       .orderBy(asc(tasks.dueDate), asc(tasks.id)),
     db.select().from(habits).orderBy(asc(habits.id)),
     db.select().from(habitLogs).where(eq(habitLogs.date, today)),
@@ -39,7 +39,7 @@ export default async function TodayPage() {
       name={nameRow[0]?.value ?? defaultName()}
       year={PLANNER_YEAR}
       word={wordRow[0]?.value ?? "Optimistic"}
-      tasks={taskRows.filter((t) => t.dueDate <= addDays(today, 1))}
+      tasks={taskRows}
       habits={habitRows.map((h) => ({ id: h.id, name: h.name, done: doneIds.has(h.id) }))}
       points={total.points}
       activeDates={dates.map((d) => d.date)}

@@ -1,11 +1,12 @@
 "use client";
 
 import { Plus } from "lucide-react";
-import { useState, useTransition } from "react";
+import { useState } from "react";
 import { saveRecord } from "@/app/actions";
 import type { Options } from "@/lib/options";
 import type { Row } from "@/lib/resources";
 import { Item } from "./records";
+import { useSave } from "./use-save";
 
 /** One column per status. It scrolls sideways when the columns don't fit. */
 export function ContentBoard({ statuses, rows, options }: { statuses: string[]; rows: Row[]; options: Options }) {
@@ -37,7 +38,7 @@ function AddIdea({ status }: { status: string }) {
   const [adding, setAdding] = useState(false);
   const [title, setTitle] = useState("");
   const [error, setError] = useState("");
-  const [pending, start] = useTransition();
+  const [pending, start] = useSave();
 
   if (!adding) {
     return (
@@ -72,7 +73,7 @@ function AddIdea({ status }: { status: string }) {
         </button>
       </div>
       {error && (
-        <p role="alert" className="text-sm text-rose-700 dark:text-rose-300">
+        <p role="alert" className="text-sm text-rose-800 dark:text-rose-200">
           {error}
         </p>
       )}
