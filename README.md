@@ -135,6 +135,7 @@ The app needs a connection; offline it shows a short notice and stores no planne
 | `app/(app)/` | one folder per tab |
 | `app/actions.ts` | all server actions |
 | `lib/resources.ts` | form fields for journal, goals, money and the other record types |
+| `db/planner-schema.ts`, `db/auth-schema.ts`, `drizzle-multi/` | the coming multi-user schema, used only by `tests/multi` so far (after changes: `npm run db:generate:multi`) |
 | `db/schema.ts` | tables (after changes: `npm run db:generate`, then `npm run db:setup`; production: see "Databases") |
 | `proxy.ts` | redirects signed-out visitors to the login page and sets the content security policy |
 | `tests/` | `unit`, `db` (server actions) and `e2e` (browser) |

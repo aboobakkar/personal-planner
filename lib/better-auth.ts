@@ -35,7 +35,7 @@ function logCode(error: unknown) {
 }
 
 type AuthOptions = {
-  /** Closed unless asked for. Step 3 adds the database rule that only an invited address can become a user. */
+  /** Closed unless asked for. Even when open, the database only accepts invited addresses (drizzle-multi/0001_people_rules.sql). */
   allowSignUp?: boolean;
 };
 

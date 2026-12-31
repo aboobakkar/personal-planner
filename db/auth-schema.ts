@@ -1,8 +1,9 @@
-import { bigint, boolean, index, integer, pgTable, text, timestamp, uniqueIndex, uuid } from "drizzle-orm/pg-core";
+import { sql } from "drizzle-orm";
+import { bigint, boolean, check, index, integer, pgTable, text, timestamp, uniqueIndex, uuid } from "drizzle-orm/pg-core";
 
 /**
- * Sign-in tables for the multi-user app, in the shape Better Auth expects (tests/db/better-auth.test.ts compares them).
- * Only its own database role may use them. Not in schema.ts, so the current database and its migrations stay as they are.
+ * People and sign-in, for the multi-user app. The first five tables have the shape Better Auth expects, and the tests compare them.
+ * Only the sign-in role will use these tables. Rules that must always hold are triggers in drizzle-multi/0001_people_rules.sql.
  */
 const id = () => uuid("id").primaryKey().defaultRandom();
 const time = (name: string) => timestamp(name, { withTimezone: true });
@@ -10,15 +11,27 @@ const createdAt = () => time("created_at").notNull().defaultNow();
 const updatedAt = () => time("updated_at").notNull().defaultNow();
 const userId = () => uuid("user_id").notNull().references(() => users.id, { onDelete: "cascade" });
 
-export const users = pgTable("users", {
-  id: id(),
-  name: text("name").notNull(),
-  email: text("email").notNull().unique(),
-  emailVerified: boolean("email_verified").notNull().default(false),
-  image: text("image"),
-  createdAt: createdAt(),
-  updatedAt: updatedAt(),
-});
+export const users = pgTable(
+  "users",
+  {
+    id: id(),
+    name: text("name").notNull(),
+    email: text("email").notNull().unique(),
+    emailVerified: boolean("email_verified").notNull().default(false),
+    image: text("image"),
+    /** Set from the invite. Better Auth does not know this column, so no request can fill it in. */
+    role: text("role", { enum: ["owner", "member"] }).notNull().default("member"),
+    /** Setting this ends the person's sessions and prevents new ones. */
+    disabledAt: time("disabled_at"),
+    createdAt: createdAt(),
+    updatedAt: updatedAt(),
+  },
+  (t) => [
+    check("users_role", sql`${t.role} in ('owner', 'member')`),
+    check("users_email_lowercase", sql`${t.email} = lower(${t.email})`),
+    uniqueIndex("users_one_owner").on(t.role).where(sql`${t.role} = 'owner'`),
+  ],
+);
 
 export const sessions = pgTable(
   "sessions",
@@ -64,9 +77,37 @@ export const verifications = pgTable(
   (t) => [index("verifications_identifier").on(t.identifier)],
 );
 
-export const rateLimits = pgTable("rate_limits", {
-  id: id(),
-  key: text("key").notNull().unique(),
-  count: integer("count").notNull(),
-  lastRequest: bigint("last_request", { mode: "number" }).notNull(),
-});
+/** The keys contain visitors' addresses. Rows older than a day are removed by a trigger. */
+export const rateLimits = pgTable(
+  "rate_limits",
+  { id: id(), key: text("key").notNull().unique(), count: integer("count").notNull(), lastRequest: bigint("last_request", { mode: "number" }).notNull() },
+  (t) => [index("rate_limits_last_request").on(t.lastRequest)],
+);
+
+/** Who may create an account. Used up by the database when the account is created. */
+export const invites = pgTable(
+  "invites",
+  {
+    id: id(),
+    email: text("email").notNull(),
+    role: text("role", { enum: ["owner", "member"] }).notNull().default("member"),
+    expiresAt: time("expires_at").notNull().default(sql`now() + interval '14 days'`),
+    revokedAt: time("revoked_at"),
+    acceptedAt: time("accepted_at"),
+    /** Deleting the account also deletes the invite, and the address with it. */
+    acceptedBy: uuid("accepted_by").unique().references(() => users.id, { onDelete: "cascade" }),
+    createdAt: createdAt(),
+  },
+  (t) => [
+    check("invites_role", sql`${t.role} in ('owner', 'member')`),
+    check("invites_email_lowercase", sql`${t.email} = lower(${t.email})`),
+    uniqueIndex("invites_one_open").on(t.email).where(sql`${t.acceptedAt} is null and ${t.revokedAt} is null`),
+  ],
+);
+
+/** Written by a user, read by the owner. */
+export const feedback = pgTable(
+  "feedback",
+  { id: id(), userId: userId(), message: text("message").notNull(), page: text("page").notNull().default(""), handledAt: time("handled_at"), createdAt: createdAt() },
+  (t) => [index("feedback_user").on(t.userId), check("feedback_length", sql`char_length(${t.message}) between 1 and 2000`)],
+);

@@ -1,26 +1,19 @@
 import { inspect } from "node:util";
-import { generateDrizzleJson, generateMigration } from "drizzle-kit/api";
 import { getTableColumns, sql } from "drizzle-orm";
 import { getAuthTables } from "better-auth/db";
-import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
-import { connect } from "@/db/connect";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import * as tables from "@/db/auth-schema";
 import { createAuth, handleAuthRequest, readAuthSettings, type Auth } from "@/lib/better-auth";
+import { db, empty, invite } from "./setup";
 
 const ORIGIN = "https://planner.example";
 const settings = { baseURL: ORIGIN, secret: "0f9a".repeat(16), googleClientId: "client-id", googleClientSecret: "client-secret" };
-const { db } = await connect();
 const open = createAuth(db, settings, { allowSignUp: true });
 const closed = createAuth(db, settings);
 
-beforeAll(async () => {
-  // The tables exist only here so far, so create them from their description.
-  const { rows } = (await db.execute(sql`select to_regclass('public.users') is not null as exists`)) as unknown as { rows: { exists: boolean }[] };
-  if (rows[0].exists) return;
-  for (const statement of await generateMigration(generateDrizzleJson({}), generateDrizzleJson(tables))) await db.execute(sql.raw(statement));
-});
 beforeEach(async () => {
-  await db.execute(sql`truncate users, sessions, accounts, verifications, rate_limits cascade`);
+  await empty();
+  await invite("friend@example.com");
 });
 afterEach(() => {
   vi.unstubAllGlobals();
@@ -60,7 +53,7 @@ describe("tables", () => {
     const ours = { user: tables.users, session: tables.sessions, account: tables.accounts, verification: tables.verifications, rateLimit: tables.rateLimits };
     expect(Object.keys(expected).sort()).toEqual(Object.keys(ours).sort());
     for (const [name, table] of Object.entries(ours)) {
-      expect(Object.keys(getTableColumns(table)).sort(), name).toEqual(["id", ...Object.keys(expected[name].fields)].sort());
+      expect(Object.keys(getTableColumns(table)), name).toEqual(expect.arrayContaining(["id", ...Object.keys(expected[name].fields)]));
     }
   });
 });
@@ -94,6 +87,28 @@ describe("Google sign-in", () => {
     expect(await db.select().from(tables.users)).toEqual([]);
     await signIn(open);
     expect(await sessionOf(closed, (await signIn(closed)).cookie)).not.toBeNull();
+  });
+  it("lets in only invited people, with one answer for everyone else", async () => {
+    const answers = [];
+    for (const email of ["stranger@example.com", "expired@example.com"]) {
+      if (email.startsWith("expired")) await invite(email, { expiresAt: new Date(Date.now() - 1000) });
+      const { location, cookie } = await signIn(open, { sub: email, email });
+      expect(cookie).not.toMatch(/session_token=[^;]/);
+      answers.push(location);
+    }
+    expect(answers[0]).toContain("/login?error=");
+    expect(answers[1]).toBe(answers[0]);
+    expect(await db.select().from(tables.users)).toEqual([]);
+    // Google may write an address with capitals; the invite is in lower case.
+    expect((await signIn(open, { email: "Friend@Example.com" })).location).toBe("/");
+  });
+  it("refuses a disabled account", async () => {
+    const { cookie } = await signIn(open);
+    await db.update(tables.users).set({ disabledAt: new Date() });
+    expect(await sessionOf(open, cookie)).toBeNull();
+    const again = await signIn(open).catch(() => null);
+    expect(again?.cookie ?? "").not.toMatch(/session_token=[^;]/);
+    expect(await db.select().from(tables.sessions)).toEqual([]);
   });
   it("refuses an unverified address, also for an existing user", async () => {
     expect((await signIn(open, { email_verified: false })).location).toContain("/login?error=");
@@ -129,6 +144,7 @@ describe("Google sign-in", () => {
       for (const method of ["log", "info", "warn", "error"] as const) vi.spyOn(console, method).mockImplementation((...args) => void written.push(...args.map((arg) => (arg instanceof Error ? inspect(arg) : arg))));
       await signIn(open).catch(() => {});
       expect(await db.select().from(tables.users)).toEqual([]);
+      expect(await db.select().from(tables.invites)).toMatchObject([{ acceptedAt: null }]);
       // 23514: check violation. The code is enough to look into it, and names nobody.
       expect(written.join("\n")).toContain("23514");
       expect(written.join("\n")).not.toMatch(/friend@example\.com|SECRET|g-1/);

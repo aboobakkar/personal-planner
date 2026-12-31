@@ -1,7 +1,7 @@
 # Multi-user implementation plan
 
-Status on 2026-12-31: direction approved with revisions, which are included here. **Phase 0 is implemented on `feature/phase-0-database-safety` and awaits review.
-Phase 1, steps 1 and 2 are done locally. Step 3 needs separate approval.** Nothing here has been applied to production.
+Status on 2026-12-31: direction approved with revisions, which are included here. **Phase 0 is merged into `main` (pull request #6).
+Phase 1, steps 1 to 3 are done locally. Step 4 needs separate approval.** Nothing here has been applied to production.
 
 ## Decisions
 
@@ -66,7 +66,7 @@ A mistake in one layer must not expose data, because the next one still holds.
 - **Owned directly (`user_id` required):** tasks, habits, journal, goals, content, transactions, health logs, reviews, events, month plans, vision items, dropdown options, points.
 - **Owned through a parent, and also carrying `user_id`:** habit logs (habit) and goal sub-tasks (goal).
 - **New, one row per user:** preferences (name, theme, currency, time zone, active year, "hide completed", onboarding done).
-- **New, one row per user and year:** planning years (year and word of the year). Goals gain a year; reviews and month plans already contain it. No screen or rule may assume a fixed year.
+- **New, one row per user and year:** planning years (year and word of the year). Goals gain a year, which must be one of that user's planning years; reviews and month plans already contain it. No screen or rule may assume a fixed year.
 - **Sign-in tables (`planner_auth` only):** user, session, account, verification, rate limit, invites.
 - **Feedback:** written by its author, read by the admin.
 - **Calculated, never stored:** levels, streaks and goal progress.
@@ -96,7 +96,7 @@ A mistake in one layer must not expose data, because the next one still holds.
 - **Export:** one JSON file with everything the person owns, including soft-deleted records still held. A test fails if a new table is missing from it.
 - **Deletion:** needs a recent Google sign-in and a typed confirmation, then removes everything in one transaction.
 - **Sessions:** 30 days, visible and revocable by the user. Signing out reloads the page fully.
-- **Not stored:** Google's tokens and the IP address of a session. Rate limiting keeps addresses in its own table, which needs regular clearing.
+- **Not stored:** Google's tokens and the IP address of a session. Rate limiting keeps addresses in its own table; the database clears them a day after their last use.
 - **Logs:** ids and error types only. No titles, notes, amounts or addresses in logs, URLs or error reports. Database error messages can contain values, so they are not logged as they are.
 - **Vision images:** only `https` addresses, no referrer (already in place), and a short note that the image site sees the viewer's IP address. The server does not fetch images itself, because that would let users make it contact internal addresses.
 - **Caching:** signed-in responses are `private, no-store`, and user data is never put in a shared cache.
@@ -119,8 +119,9 @@ A mistake in one layer must not expose data, because the next one still holds.
 ## New database
 
 - **A separate, empty Neon project**, not a branch of the current one. A normal Neon branch starts as a copy of its parent's data and roles. A new project has its own address and passwords, so the old app and all its deployments cannot reach it. Neon Free allows 100 projects.
-- **A fresh first migration** replaces the four existing ones on the multi-user branch. `user_id` is required from the start, with per-user unique rules, combined foreign keys, points keyed by user and source, and RLS on and forced.
-- The production migration command already refuses a database with a different migration history, so it cannot change the old database by mistake.
+- **A fresh set of migrations** in `drizzle-multi/`, for an empty database. `user_id` is required from the start, with per-user unique rules, combined foreign keys, and points keyed by user and source. Step 4 adds the roles and row-level security before any data exists.
+- **Rules in the database itself:** an invite is needed and used up when an account is created; there is one owner, who cannot be deleted, disabled or demoted; disabling an account ends its sessions; one open priority per user.
+- The production migration command refuses a database with a different migration history. Step 6 points it at `drizzle-multi/`; from then on it cannot change the old database.
 - The local embedded database moves to a new folder in `.data/`. The old folder is left alone.
 - No scripts are written to copy, assign, compare or reconcile old records.
 
@@ -165,8 +166,8 @@ Each phase has its own branch and pull request, and stops for approval.
 Local databases only. Every step ends with all tests passing.
 
 1. **Check the pattern first.** Done locally on 2026-12-31: it holds. Results and rules are in `poc/rls/README.md`. Neon itself still needs checking, with separate approval.
-2. **Install Better Auth.** Done on 2026-12-31: `better-auth` 1.7.32, pinned, no plugins. Configuration in `lib/better-auth.ts`, tables described in `db/auth-schema.ts`, neither used by the app yet. Sign-up is closed until step 3 adds the invite rule.
-3. **New schema** as one fresh first migration, on empty local databases.
+2. **Install Better Auth.** Done on 2026-12-31: `better-auth` 1.7.32, pinned, no plugins. Configuration in `lib/better-auth.ts`, tables described in `db/auth-schema.ts`, neither used by the app yet. Sign-up stays closed until sign-in is connected in step 5.
+3. **New schema.** Done on 2026-12-31, on empty local databases only: `db/planner-schema.ts`, `db/auth-schema.ts` and `drizzle-multi/`. It sits beside the current schema, so the app keeps working until step 6 switches the queries over. The old schema and `drizzle/` are removed then.
 4. **Roles and policies**, with a startup check of the runtime role.
 5. **Google sign-in, sessions and `requireUser()`** replace the PIN on the multi-user branch. `main` keeps the PIN and stays deployable until launch.
 6. **Scoped queries, one area at a time:** tasks and habits, points, goals, money, health, content, calendar and reviews, vision, settings. Isolation tests come with each.
