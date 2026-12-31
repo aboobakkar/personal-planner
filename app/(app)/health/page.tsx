@@ -3,21 +3,21 @@ import { PageHeader } from "@/components/page-header";
 import { Records } from "@/components/records";
 import { asUser } from "@/db/planner";
 import { habitLogs, habits, healthLogs } from "@/db/planner-schema";
-import { getToday } from "@/lib/config";
 import { addDays, formatDate } from "@/lib/dates";
 
-export const metadata = { title: "Health · 2027 Life Planner" };
+export const metadata = { title: "Health · Life Planner" };
 
 export default async function HealthPage() {
-  const today = await getToday();
-  const week = Array.from({ length: 7 }, (_, i) => addDays(today, i - 6));
-  const [rows, habitRows, logs] = await asUser(({ tx, mine }) =>
-    Promise.all([
+  const [today, week, rows, habitRows, logs] = await asUser(({ tx, mine, profile: { today } }) => {
+    const week = Array.from({ length: 7 }, (_, i) => addDays(today, i - 6));
+    return Promise.all([
+      today,
+      week,
       tx.select().from(healthLogs).where(mine(healthLogs)).orderBy(desc(healthLogs.date)).limit(120),
       tx.select().from(habits).where(mine(habits)).orderBy(asc(habits.id)),
       tx.select().from(habitLogs).where(mine(habitLogs, gte(habitLogs.date, week[0]))),
-    ]),
-  );
+    ]);
+  });
   const done = new Set(logs.map((l) => `${l.habitId}:${l.date}`));
 
   return (

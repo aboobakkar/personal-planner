@@ -73,6 +73,49 @@ test("two people in two browsers see only their own planner", async ({ browser }
   }));
 });
 
+test("settings belong to the account and follow it to another device", async ({ page, browser }) => {
+  test.slow();
+  await signIn(page, "carol");
+  await page.goto("/settings");
+  const saved = () => page.waitForResponse((r) => r.request().method() === "POST" && r.ok());
+  const choose = async (label: string, option: string) => {
+    await page.getByRole("combobox", { name: label }).click();
+    const done = saved();
+    await page.getByRole("option", { name: option, exact: true }).click();
+    await done;
+    await expect(page.getByRole("combobox", { name: label })).toHaveText(option);
+  };
+  const nextYear = String(new Date().getFullYear() + 1);
+  await choose("Currency", "CHF · Swiss franc");
+  await choose("Time zone", "Pacific/Auckland");
+  await choose("Planning year", nextYear);
+  await expect(page.getByLabel(`Word for ${nextYear}`)).toHaveValue("Optimistic");
+  const themeSaved = saved();
+  await page.getByRole("button", { name: "dark theme" }).click();
+  await themeSaved;
+
+  // Another device: the same person, nothing stored but the session, and a system that prefers light.
+  const { cookies } = await page.context().storageState();
+  const other = await browser.newContext({ colorScheme: "light", viewport: { width: 1280, height: 900 }, storageState: { cookies: cookies.filter((c) => c.name === COOKIE), origins: [] } });
+  const device = await other.newPage();
+  const problems: string[] = [];
+  device.on("console", (message) => message.type() === "error" && problems.push(message.text()));
+  await device.addInitScript(() => {
+    new PerformanceObserver(() => (document.documentElement.dataset.firstPaint = document.documentElement.classList.contains("dark") ? "dark" : "light")).observe({ type: "paint", buffered: true });
+  });
+  await device.goto("/money");
+  await expect(device.locator("html")).toHaveAttribute("data-first-paint", "dark"); // no flash of the light theme
+  await expect(device.getByRole("button", { name: "dark theme" })).toHaveAttribute("aria-pressed", "true");
+  await expect(device.getByText("CHF 0").first()).toBeVisible();
+  await expect(device.getByRole("complementary")).toContainText(nextYear);
+  await device.goto("/year");
+  await expect(device.getByRole("heading", { level: 1 })).toHaveText(nextYear);
+  await device.goto("/settings");
+  await expect(device.getByRole("combobox", { name: "Time zone" })).toHaveText("Pacific/Auckland");
+  expect(problems).toEqual([]);
+  await other.close();
+});
+
 test("no page part and no action answers without a session", async ({ request, baseURL }) => {
   const cookie = `${COOKIE}=forged.AAAA`; // passes the quick look in proxy.ts
   for (const path of PLANNER) {

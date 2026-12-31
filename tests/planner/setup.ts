@@ -3,8 +3,17 @@ import type { Database } from "@/db/connect";
 import { sessionFor } from "../session";
 import { admin, app, auth, empty } from "../multi/setup";
 
-/** What the browser sends, and the day it is. Tests change it directly. */
-export const request = { cookies: new Map<string, string>(), today: "2027-03-10" };
+vi.useFakeTimers({ toFake: ["Date"] });
+/** What the browser sends, and the day it is (nine o'clock, UTC). Tests change it directly. */
+export const request = {
+  cookies: new Map<string, string>(),
+  get today() {
+    return new Date().toISOString().slice(0, 10);
+  },
+  set today(day: string) {
+    vi.setSystemTime(`${day}T09:00:00Z`);
+  },
+};
 
 vi.mock("next/headers", () => ({
   cookies: async () => ({ get: (name: string) => (request.cookies.has(name) ? { value: request.cookies.get(name) } : undefined), set: (name: string, value: string) => void request.cookies.set(name, value) }),
@@ -22,7 +31,7 @@ vi.mock("next/navigation", () => ({
   usePathname: () => "/",
   useRouter: () => ({}),
 }));
-vi.mock("@/lib/config", async (original) => ({ ...(await original<typeof import("@/lib/config")>()), getToday: async () => request.today, getTimeZone: async () => "UTC" }));
+vi.stubEnv("APP_TIMEZONE", "UTC");
 
 /** The connection the planner code gets: the restricted role, unless a test shows that the app's own filters are enough. */
 export function plannerUses(planner: Database) {

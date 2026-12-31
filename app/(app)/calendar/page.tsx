@@ -5,24 +5,22 @@ import { PageHeader } from "@/components/page-header";
 import { Records } from "@/components/records";
 import { asUser } from "@/db/planner";
 import { events, tasks } from "@/db/planner-schema";
-import { getToday } from "@/lib/config";
 import { addDays, addMonths, formatDate, isDate, isMonth } from "@/lib/dates";
 
-export const metadata = { title: "Calendar · 2027 Life Planner" };
+export const metadata = { title: "Calendar · Life Planner" };
 
 export default async function CalendarPage({ searchParams }: { searchParams: Promise<{ month?: string; day?: string }> }) {
   const params = await searchParams;
-  const today = await getToday();
-  const month = isDate(params.day) ? params.day.slice(0, 7) : isMonth(params.month) ? params.month : today.slice(0, 7);
-  const selected = isDate(params.day) ? params.day : today.startsWith(month) ? today : `${month}-01`;
-  const [from, to] = [`${month}-01`, `${addMonths(month, 1)}-01`];
-
-  const [monthEvents, monthTasks] = await asUser(({ tx, mine }) =>
-    Promise.all([
+  const { today, month, from, to, monthEvents, monthTasks } = await asUser(async ({ tx, mine, profile: { today } }) => {
+    const month = isDate(params.day) ? params.day.slice(0, 7) : isMonth(params.month) ? params.month : today.slice(0, 7);
+    const [from, to] = [`${month}-01`, `${addMonths(month, 1)}-01`];
+    const [monthEvents, monthTasks] = await Promise.all([
       tx.select().from(events).where(mine(events, gte(events.date, from), lt(events.date, to))).orderBy(asc(events.date), asc(events.time)),
       tx.select().from(tasks).where(mine(tasks, isNull(tasks.deletedAt), gte(tasks.dueDate, from), lt(tasks.dueDate, to))).orderBy(asc(tasks.id)),
-    ]),
-  );
+    ]);
+    return { today, month, from, to, monthEvents, monthTasks };
+  });
+  const selected = isDate(params.day) ? params.day : today.startsWith(month) ? today : `${month}-01`;
 
   const days: string[] = [];
   for (let d = from; d < to; d = addDays(d, 1)) days.push(d);

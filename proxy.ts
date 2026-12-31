@@ -1,8 +1,9 @@
 import { NextResponse, type NextRequest } from "next/server";
-import { THEME_SCRIPT } from "@/components/theme-script";
+import { ACCOUNT_THEME_SCRIPTS, THEME_SCRIPT } from "@/components/theme-script";
 
 const base64 = (bytes: ArrayBuffer | Uint8Array) => btoa(String.fromCharCode(...new Uint8Array(bytes)));
-const themeHash = crypto.subtle.digest("SHA-256", new TextEncoder().encode(THEME_SCRIPT)).then(base64);
+const hash = async (script: string) => `'sha256-${base64(await crypto.subtle.digest("SHA-256", new TextEncoder().encode(script)))}'`;
+const themeHashes = Promise.all([THEME_SCRIPT, ...Object.values(ACCOUNT_THEME_SCRIPTS)].map(hash)).then((hashes) => hashes.join(" "));
 
 /** Next.js reads the nonce from this header on the request and adds it to its own scripts. */
 async function contentSecurityPolicy() {
@@ -10,7 +11,7 @@ async function contentSecurityPolicy() {
   const dev = process.env.NODE_ENV === "development";
   return [
     "default-src 'self'",
-    `script-src 'self' 'nonce-${nonce}' 'sha256-${await themeHash}' 'strict-dynamic'${dev ? " 'unsafe-eval'" : ""}`,
+    `script-src 'self' 'nonce-${nonce}' ${await themeHashes} 'strict-dynamic'${dev ? " 'unsafe-eval'" : ""}`,
     // React and Radix set style attributes, which a nonce cannot cover.
     "style-src 'self' 'unsafe-inline'",
     // Vision board pictures come from any address.

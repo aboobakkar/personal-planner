@@ -38,10 +38,17 @@ test("completed tasks can be hidden, and stay hidden", async ({ page }) => {
   await quickAdd(page, "Tidy desk");
   await page.getByRole("checkbox", { name: "Tidy desk" }).click();
   await expect(page.getByText("Done! +10 points")).toBeVisible();
-  await page.getByRole("button", { name: /Hide completed/ }).click();
+  const toggle = async (name: RegExp) => {
+    const saved = page.waitForResponse((r) => r.request().method() === "POST");
+    await page.getByRole("button", { name }).click();
+    await saved;
+  };
+  await toggle(/Hide completed/);
   await expect(page.getByRole("checkbox", { name: "Tidy desk" })).toHaveCount(0);
   await page.reload();
   await expect(page.getByRole("button", { name: /Show completed/ })).toBeVisible();
+  await toggle(/Show completed/); // the account keeps the choice, and other tests use the same one
+  await expect(page.getByRole("checkbox", { name: "Tidy desk" })).toBeVisible();
 });
 
 test("N starts a new task, but not while typing", async ({ page }) => {

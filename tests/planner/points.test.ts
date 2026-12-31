@@ -1,6 +1,6 @@
 import { sql } from "drizzle-orm";
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { request, reset } from "./setup";
+import { request, reset, signInAs } from "./setup";
 import * as schema from "@/db/planner-schema";
 
 const actions = await import("@/app/actions");
@@ -95,6 +95,7 @@ describe("habits", () => {
   it("accepts only today and yesterday", async () => {
     for (const day of ["2027-03-08", "2027-03-11", "nonsense"]) await expect(actions.toggleHabit(1, true, day)).rejects.toThrow();
     request.today = "2028-03-01";
+    await signInAs("tester@example.com"); // the old session has expired
     await actions.toggleHabit(1, true, "2028-02-29");
     expect(await points()).toHaveLength(1);
   });

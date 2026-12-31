@@ -5,20 +5,18 @@ import { RecordForm } from "@/components/record-form";
 import { Records } from "@/components/records";
 import { asUser } from "@/db/planner";
 import { pointEvents, reviews, tasks } from "@/db/planner-schema";
-import { getToday } from "@/lib/config";
 import { addMonths, isMonth, monthName } from "@/lib/dates";
 
-export const metadata = { title: "Reset · 2027 Life Planner" };
+export const metadata = { title: "Reset · Life Planner" };
 
 export default async function ResetPage({ searchParams }: { searchParams: Promise<{ month?: string }> }) {
   const params = await searchParams;
-  const today = await getToday();
-  const fallback = Number(today.slice(8)) <= 7 ? addMonths(today.slice(0, 7), -1) : today.slice(0, 7);
-  const month = isMonth(params.month) ? params.month : fallback;
-  const [from, to] = [`${month}-01`, `${addMonths(month, 1)}-01`];
-
-  const [all, [doneTasks], [earned]] = await asUser(({ tx, mine }) =>
-    Promise.all([
+  const [month, all, [doneTasks], [earned]] = await asUser(({ tx, mine, profile: { today } }) => {
+    const fallback = Number(today.slice(8)) <= 7 ? addMonths(today.slice(0, 7), -1) : today.slice(0, 7);
+    const month = isMonth(params.month) ? params.month : fallback;
+    const [from, to] = [`${month}-01`, `${addMonths(month, 1)}-01`];
+    return Promise.all([
+      month,
       tx.select().from(reviews).where(mine(reviews)).orderBy(desc(reviews.month)),
       tx
         .select({ n: sql<number>`count(*)::int` })
@@ -28,8 +26,8 @@ export default async function ResetPage({ searchParams }: { searchParams: Promis
         .select({ n: sql<number>`coalesce(sum(${pointEvents.points}), 0)::int` })
         .from(pointEvents)
         .where(mine(pointEvents, gte(pointEvents.date, from), lt(pointEvents.date, to))),
-    ]),
-  );
+    ]);
+  });
   const current = all.find((r) => r.month === month);
   const others = all.filter((r) => r.month !== month);
 

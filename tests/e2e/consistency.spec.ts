@@ -44,8 +44,14 @@ test("a change deeper in the app shows after going back", async ({ page }) => {
 
 test("the theme choice survives a reload", async ({ page }) => {
   await page.goto("/goals");
-  await page.getByRole("button", { name: "dark theme" }).click();
+  const choose = async (theme: string) => {
+    const saved = page.waitForResponse((r) => r.request().method() === "POST");
+    await page.getByRole("button", { name: `${theme} theme` }).click();
+    await saved;
+  };
+  await choose("dark");
   await page.reload();
   await expect(page.locator("html")).toHaveClass(/dark/);
   await expect(page.getByRole("button", { name: "dark theme" })).toHaveAttribute("aria-pressed", "true");
+  await choose("auto"); // the account keeps it, and other tests use the same one
 });

@@ -5,6 +5,7 @@ import { useState } from "react";
 import { deleteRecord } from "@/app/actions";
 import { formatDate, monthName } from "@/lib/dates";
 import type { Subtask } from "@/lib/goals";
+import { formatMoney } from "@/lib/money";
 import type { Options } from "@/lib/options";
 import { RESOURCES, type ResourceName, type Row } from "@/lib/resources";
 import { GoalProgress } from "./goal-progress";
@@ -29,7 +30,7 @@ function view(resource: ResourceName, r: Row, currency: string): View {
     case "content":
       return { title: s(r.title), chips: [s(r.status), s(r.platform), date(r.publishDate)], body: [s(r.notes)] };
     case "transactions": {
-      const amount = new Intl.NumberFormat("en-IN", { style: "currency", currency }).format(Number(r.amount) / 100);
+      const amount = formatMoney(Number(r.amount), currency);
       return { title: `${r.kind === "Expense" ? "−" : "+"}${amount} · ${s(r.category)}`, chips: [s(r.kind), date(r.date)], body: [s(r.notes)] };
     }
     case "healthLogs":

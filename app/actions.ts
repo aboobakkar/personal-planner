@@ -8,9 +8,9 @@ import { getOptions } from "@/db/options";
 import { asUser, type Scope } from "@/db/planner";
 import * as schema from "@/db/planner-schema";
 import { requireUser } from "@/lib/auth";
-import { getToday } from "@/lib/config";
-import { addDays, isDate } from "@/lib/dates";
+import { addDays, isDate, isTimeZone } from "@/lib/dates";
 import { POINTS } from "@/lib/game";
+import { CURRENCIES } from "@/lib/money";
 import { isOptionGroup, OPTION_GROUPS } from "@/lib/options";
 import { parseField } from "@/lib/parse";
 import { RESOURCES, type Field, type ResourceName } from "@/lib/resources";
@@ -57,7 +57,6 @@ export async function saveRecord(resource: ResourceName, id: number | null, form
   await requireUser();
   const { key, table, fields } = resourceFor(resource);
   const recordId = id === null ? null : cleanId(id);
-  const today = await getToday();
   const unique = UNIQUE[key];
   let invalid: string | undefined;
   try {
@@ -98,7 +97,7 @@ export async function saveRecord(resource: ResourceName, id: number | null, form
       if (key === "reviews" && ["wins", "challenges", "lessons", "letGo", "nextFocus"].some((f) => values[f])) {
         await tx
           .insert(pointEvents)
-          .values({ userId, source: `review:${values.month}`, points: POINTS.review, date: today })
+          .values({ userId, source: `review:${values.month}`, points: POINTS.review, date: profile.today })
           .onConflictDoNothing();
       }
     });
@@ -133,10 +132,9 @@ export async function addTask(title: string, when: "today" | "tomorrow", priorit
   await requireUser();
   const name = cleanText(title);
   if (!name) return;
-  const today = await getToday();
-  const dueDate = when === "tomorrow" ? addDays(today, 1) : today;
   await asUser(async (scope) => {
-    const { tx, userId, mine } = scope;
+    const { tx, userId, mine, profile } = scope;
+    const dueDate = when === "tomorrow" ? addDays(profile.today, 1) : profile.today;
     if (priority) {
       // Only one open priority at a time; the old one stays as a normal task.
       await lockPriority(scope);
@@ -151,10 +149,10 @@ export async function addTask(title: string, when: "today" | "tomorrow", priorit
 export async function toggleTask(id: number, done: boolean) {
   await requireUser();
   const taskId = cleanId(id);
-  const today = await getToday();
   const source = `task:${taskId}`;
   await asUser(async (scope) => {
-    const { tx, userId, mine } = scope;
+    const { tx, userId, mine, profile } = scope;
+    const { today } = profile;
     await lockPriority(scope);
     const [task] = await tx.select().from(tasks).where(mine(tasks, eq(tasks.id, taskId), isKept)).for("update");
     if (!task || task.done === (done === true)) return;
@@ -188,8 +186,10 @@ export async function renameTask(id: number, title: string) {
 /** Reschedules an open task. */
 export async function moveTask(id: number, date: string) {
   await requireUser();
-  if (!isDate(date) || date < (await getToday())) throw new Error("Tasks can only move to today or later");
-  await asUser(({ tx, mine }) => tx.update(tasks).set({ dueDate: date }).where(mine(tasks, eq(tasks.id, cleanId(id)), eq(tasks.done, false), isKept)));
+  await asUser(async ({ tx, mine, profile }) => {
+    if (!isDate(date) || date < profile.today) throw new Error("Tasks can only move to today or later");
+    await tx.update(tasks).set({ dueDate: date }).where(mine(tasks, eq(tasks.id, cleanId(id)), eq(tasks.done, false), isKept));
+  });
   refresh();
 }
 
@@ -228,10 +228,9 @@ export async function restoreTask(id: number) {
 export async function toggleHabit(id: number, done: boolean, date: string) {
   await requireUser();
   const habitId = cleanId(id);
-  const today = await getToday();
-  if (date !== today && date !== addDays(today, -1)) throw new Error("Habits can only be changed for today or yesterday");
   const source = `habit:${habitId}:${date}`;
-  await asUser(async ({ tx, userId, mine }) => {
+  await asUser(async ({ tx, userId, mine, profile: { today } }) => {
+    if (date !== today && date !== addDays(today, -1)) throw new Error("Habits can only be changed for today or yesterday");
     if (done === true) {
       const [habit] = await tx.select({ id: habits.id }).from(habits).where(mine(habits, eq(habits.id, habitId))).for("share");
       if (!habit) return; // deleted on another device
@@ -287,9 +286,8 @@ export async function addSubtask(goalId: number, title: string) {
 export async function toggleSubtask(id: number, done: boolean) {
   await requireUser();
   const subtaskId = cleanId(id);
-  const date = await getToday();
   const source = `subtask:${subtaskId}`;
-  await asUser(async ({ tx, userId, mine }) => {
+  await asUser(async ({ tx, userId, mine, profile }) => {
     const [subtask] = await tx
       .update(goalSubtasks)
       .set({ isDone: done === true })
@@ -297,7 +295,7 @@ export async function toggleSubtask(id: number, done: boolean) {
       .returning({ isDone: goalSubtasks.isDone });
     if (!subtask) return;
     if (subtask.isDone) {
-      await tx.insert(pointEvents).values({ userId, source, points: POINTS.subtask, date }).onConflictDoNothing();
+      await tx.insert(pointEvents).values({ userId, source, points: POINTS.subtask, date: profile.today }).onConflictDoNothing();
     } else {
       await tx.delete(pointEvents).where(mine(pointEvents, eq(pointEvents.source, source)));
     }
@@ -386,6 +384,47 @@ export async function deleteOption(id: number): Promise<ActionResult> {
 export async function setName(name: string) {
   await requireUser();
   await asUser(({ tx, mine }) => tx.update(preferences).set({ displayName: cleanText(name, 40) }).where(mine(preferences)));
+  refresh();
+}
+
+const setPreference = (values: Partial<typeof preferences.$inferInsert>) => asUser(({ tx, mine }) => tx.update(preferences).set(values).where(mine(preferences)));
+
+/** The page already shows the new theme, so nothing is reloaded. */
+export async function setTheme(theme: "light" | "dark" | "auto") {
+  await requireUser();
+  if (!["light", "dark", "auto"].includes(theme)) throw new Error("Unknown theme");
+  await setPreference({ theme });
+}
+
+export async function setCurrency(currency: string) {
+  await requireUser();
+  if (typeof currency !== "string" || !Object.hasOwn(CURRENCIES, currency)) throw new Error("Unknown currency");
+  await setPreference({ currency });
+  refresh();
+}
+
+/** Null follows the device. */
+export async function setTimeZone(timeZone: string | null) {
+  await requireUser();
+  if (timeZone !== null && !isTimeZone(timeZone)) throw new Error("Unknown time zone");
+  await setPreference({ timeZone });
+  refresh();
+}
+
+export async function setShowCompleted(show: boolean) {
+  await requireUser();
+  await setPreference({ showCompleted: show === true });
+  refresh();
+}
+
+/** Switches to a year, and starts it if it is new. Everything saved for other years stays. */
+export async function setYear(year: number) {
+  await requireUser();
+  if (!Number.isInteger(year) || year < 2000 || year > 2100) throw new Error("Unknown year");
+  await asUser(async ({ tx, userId, mine }) => {
+    await tx.insert(planningYears).values({ userId, year }).onConflictDoNothing();
+    await tx.update(preferences).set({ activeYear: year }).where(mine(preferences));
+  });
   refresh();
 }
 

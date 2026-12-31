@@ -2,16 +2,11 @@ import { asc, eq, isNull, or, sql } from "drizzle-orm";
 import { TodayBoard } from "@/components/today-board";
 import { asUser } from "@/db/planner";
 import { events, habitLogs, habits, pointEvents, tasks } from "@/db/planner-schema";
-import { getTimeZone } from "@/lib/config";
-import { addMonths, hourIn, monthName, todayIn } from "@/lib/dates";
+import { addMonths, hourIn, monthName } from "@/lib/dates";
 
 export default async function TodayPage() {
-  const zone = await getTimeZone();
-  const today = todayIn(zone);
-  const hour = hourIn(zone);
-  const greeting = hour >= 5 && hour < 12 ? "Good morning" : hour >= 12 && hour < 17 ? "Good afternoon" : "Good evening";
-
   const { profile, taskRows, habitRows, logs, total, dates, eventRows } = await asUser(async ({ tx, mine, profile }) => {
+    const { today } = profile;
     const [taskRows, habitRows, logs, [total], dates, eventRows] = await Promise.all([
       // Everything open, whenever it is due, and anything finished today.
       tx
@@ -28,6 +23,9 @@ export default async function TodayPage() {
     return { profile, taskRows, habitRows, logs, total, dates, eventRows };
   });
 
+  const { today } = profile;
+  const hour = hourIn(profile.zone);
+  const greeting = hour >= 5 && hour < 12 ? "Good morning" : hour >= 12 && hour < 17 ? "Good afternoon" : "Good evening";
   const doneIds = new Set(logs.map((l) => l.habitId));
   // In the first week of a month the reset is still about the month that just ended.
   const month = Number(today.slice(8)) <= 7 ? addMonths(today.slice(0, 7), -1) : today.slice(0, 7);
@@ -39,6 +37,7 @@ export default async function TodayPage() {
       name={profile.name}
       year={profile.year}
       word={profile.word}
+      showCompleted={profile.showCompleted}
       tasks={taskRows}
       habits={habitRows.map((h) => ({ id: h.id, name: h.name, done: doneIds.has(h.id) }))}
       points={total.points}

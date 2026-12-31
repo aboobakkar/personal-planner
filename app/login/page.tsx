@@ -1,4 +1,5 @@
 import { redirect } from "next/navigation";
+import { DaySync } from "@/components/day-sync";
 import { ThemeToggle } from "@/components/theme";
 import { currentUser } from "@/lib/auth";
 import { LoginForm } from "./login-form";
@@ -17,10 +18,11 @@ export default async function LoginPage({ searchParams }: { searchParams: Promis
       </div>
       <div className="card w-full max-w-sm">
         <div className="space-y-3">
-          <h1 className="text-center font-serif text-2xl font-semibold">2027 Life Planner</h1>
+          <h1 className="text-center font-serif text-2xl font-semibold">Life Planner</h1>
           <LoginForm error={error ? refusal(String(error)) : undefined} />
         </div>
       </div>
+      <DaySync />
     </main>
   );
 }

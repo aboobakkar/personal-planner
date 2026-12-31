@@ -5,7 +5,7 @@ import { getOptions } from "@/db/options";
 import { asUser } from "@/db/planner";
 import { visionItems } from "@/db/planner-schema";
 
-export const metadata = { title: "Vision board · 2027 Life Planner" };
+export const metadata = { title: "Vision board · Life Planner" };
 
 export default async function VisionPage() {
   const [rows, options] = await asUser((scope) =>

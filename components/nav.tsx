@@ -46,7 +46,7 @@ function LinkList({ onNavigate }: { onNavigate?: () => void }) {
   );
 }
 
-export function Nav() {
+export function Nav({ year }: { year: number }) {
   const path = usePathname();
   const [open, setOpen] = useState(false);
   const menu = useRef<HTMLDialogElement>(null);
@@ -66,7 +66,7 @@ export function Nav() {
   return (
     <>
       <aside className="fixed inset-y-3 left-3 hidden w-56 overflow-y-auto rounded-3xl glass p-3 lg:block">
-        <p className="mt-2 mb-5 px-3 font-serif text-4xl font-medium tracking-wide">2027</p>
+        <p className="mt-2 mb-5 px-3 font-serif text-4xl font-medium tracking-wide">{year}</p>
         <LinkList />
       </aside>
 

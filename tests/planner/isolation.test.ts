@@ -2,7 +2,7 @@ import { readdirSync } from "node:fs";
 import path from "node:path";
 import { eq, getTableName, sql } from "drizzle-orm";
 import { isValidElement, type ReactNode } from "react";
-import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
+import { beforeAll, describe, expect, it } from "vitest";
 import * as schema from "@/db/planner-schema";
 import { STARTER_OPTIONS } from "@/db/starter";
 import { RESOURCES, type ResourceName } from "@/lib/resources";
@@ -141,14 +141,16 @@ const ACTIONS: Record<keyof typeof actions, (ids: Ids) => Promise<unknown>> = {
   deleteOption: (ids) => actions.deleteOption(ids.option),
   setName: () => actions.setName("changed"),
   setWord: () => actions.setWord("changed"),
+  setTheme: () => actions.setTheme("dark"),
+  setCurrency: () => actions.setCurrency("CHF"),
+  setTimeZone: () => actions.setTimeZone("Pacific/Auckland"),
+  setShowCompleted: () => actions.setShowCompleted(false),
+  setYear: () => actions.setYear(2031),
   saveRecord: (ids) => actions.saveRecord("events", ids.records.events, form({ title: "changed", date: DAY })),
   deleteRecord: (ids) => actions.deleteRecord("events", ids.records.events),
 };
 /** These work on the caller's own data whatever ids exist, so they do change something for Bob. */
-const NOT_AIMED = ["addTask", "addOption", "setName", "setWord"];
-
-beforeAll(() => void vi.useFakeTimers({ now: Date.parse(`${DAY}T09:00:00Z`), toFake: ["Date"] }));
-afterAll(() => void vi.useRealTimers());
+const NOT_AIMED = ["addTask", "addOption", "setName", "setWord", "setTheme", "setCurrency", "setTimeZone", "setShowCompleted", "setYear"];
 
 describe.each([
   ["row-level security and the app's filters", () => app],
@@ -237,7 +239,7 @@ describe.each([
       await actions.addTask("ann-old", "today");
       const old = await idOf(ann, "ann-old");
       await actions.deleteTask(old);
-      await admin.update(schema.tasks).set({ deletedAt: new Date(Date.now() - 40 * 86_400_000) }).where(eq(schema.tasks.id, old));
+      await admin.update(schema.tasks).set({ deletedAt: sql`now() - interval '40 days'` }).where(eq(schema.tasks.id, old));
       await actions.addTask("ann-open", "today");
       await actions.addTask("ann-urgent", "today", true);
       const before = await snapshot(ann);

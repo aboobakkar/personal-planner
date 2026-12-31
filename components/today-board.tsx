@@ -3,7 +3,7 @@
 import { BookOpen, CalendarClock, Check, ChevronLeft, ChevronRight, Dumbbell, Flame, Footprints, GlassWater, Leaf, Lightbulb, Moon, NotebookPen, Pencil, Plus, Radio, Trash2 } from "lucide-react";
 import Link from "next/link";
 import { useEffect, useOptimistic, useRef, useState } from "react";
-import { addTask, deleteHabit, deleteTask, moveTask, renameTask, restoreTask, saveHabit, setWord, toggleHabit, toggleTask } from "@/app/actions";
+import { addTask, deleteHabit, deleteTask, moveTask, renameTask, restoreTask, saveHabit, setShowCompleted, setWord, toggleHabit, toggleTask } from "@/app/actions";
 import { addDays, formatDate } from "@/lib/dates";
 import { level, POINTS, streak } from "@/lib/game";
 import { pickPriority } from "@/lib/tasks";
@@ -13,7 +13,6 @@ import { ThemeToggle } from "./theme";
 import { showToast } from "./toast";
 import { Select } from "./ui/select";
 import { useSave } from "./use-save";
-import { useStoredFlag } from "./use-stored-flag";
 
 export type Task = { id: number; title: string; dueDate: string; isPriority: boolean; done: boolean };
 export type Habit = { id: number; name: string; done: boolean };
@@ -30,6 +29,7 @@ type Props = {
   activeDates: string[];
   events: { id: number; title: string; time: string }[];
   resetMonth: string;
+  showCompleted: boolean;
 };
 
 type Change = { type: "task" | "habit"; id: number; done: boolean };
@@ -67,7 +67,15 @@ export function TodayBoard(props: Props) {
       { retry: true },
     );
 
-  const [showDone, setShowDone] = useStoredFlag("show-completed", true);
+  const [showDone, setShowDone] = useOptimistic(props.showCompleted);
+  const toggleShowDone = () =>
+    start(
+      async () => {
+        setShowDone(!showDone);
+        await setShowCompleted(!showDone);
+      },
+      { retry: true },
+    );
 
   const todays = state.tasks.filter((t) => t.dueDate <= props.today);
   const priority = pickPriority(todays);
@@ -129,7 +137,7 @@ export function TodayBoard(props: Props) {
               <p>{total === 0 ? "Nothing planned yet." : remaining === 0 ? "You reached the top!" : `${remaining} more to the top.`}</p>
             </div>
           </div>
-          <ThemeToggle />
+          <ThemeToggle account />
         </div>
       </header>
 
@@ -152,7 +160,7 @@ export function TodayBoard(props: Props) {
           <div className="flex items-center justify-between gap-2">
             <h2 className="card-title">To-dos</h2>
             {completed.length > 0 && (
-              <button type="button" className="muted min-h-10 cursor-pointer px-2 underline" aria-expanded={showDone} onClick={() => setShowDone(!showDone)}>
+              <button type="button" className="muted min-h-10 cursor-pointer px-2 underline" aria-expanded={showDone} onClick={toggleShowDone}>
                 {showDone ? "Hide" : "Show"} completed ({completed.length})
               </button>
             )}

@@ -13,3 +13,9 @@ export function applyTheme(theme: Theme) {
 }
 
 export const THEME_SCRIPT = `try{var t=localStorage.getItem("theme");if(t==="dark"||(t!=="light"&&matchMedia("(prefers-color-scheme: dark)").matches))document.documentElement.classList.add("dark")}catch(e){}`;
+
+const isDark = { auto: `matchMedia("(prefers-color-scheme: dark)").matches`, light: "false", dark: "true" };
+const accountScript = (theme: Theme) =>
+  `try{localStorage.setItem("theme","${theme}")}catch(e){}document.documentElement.classList.toggle("dark",${isDark[theme]})`;
+/** One fixed text per theme, so that the security policy can allow exactly these. */
+export const ACCOUNT_THEME_SCRIPTS: Record<Theme, string> = { auto: accountScript("auto"), light: accountScript("light"), dark: accountScript("dark") };

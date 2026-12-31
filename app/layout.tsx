@@ -9,9 +9,9 @@ const sans = Plus_Jakarta_Sans({ subsets: ["latin"], variable: "--font-jakarta" 
 const serif = Fraunces({ subsets: ["latin"], style: ["normal", "italic"], variable: "--font-fraunces" });
 
 export const metadata: Metadata = {
-  title: "2027 Life Planner",
+  title: "Life Planner",
   description: "My personal life planner",
-  applicationName: "2027 Life Planner",
+  applicationName: "Life Planner",
   appleWebApp: { capable: true, title: "Planner", statusBarStyle: "default" },
   robots: { index: false, follow: false },
 };
