@@ -2,7 +2,7 @@
 
 import { and, eq, sql } from "drizzle-orm";
 import type { PgColumn, PgTable } from "drizzle-orm/pg-core";
-import { revalidatePath } from "next/cache";
+import { refresh } from "next/cache";
 import { cookies, headers } from "next/headers";
 import { redirect } from "next/navigation";
 import { getDb } from "@/db";
@@ -19,8 +19,6 @@ import { RESOURCES, type Field, type ResourceName } from "@/lib/resources";
 import { createToken, DEVICE_COOKIE, DEVICE_MAX_AGE, safeEqual, SESSION_COOKIE, SESSION_MAX_AGE, verifyToken } from "@/lib/session";
 
 export type ActionResult = { error?: string };
-
-const refresh = () => revalidatePath("/", "layout");
 
 function cleanId(id: unknown): number {
   if (!Number.isSafeInteger(id) || (id as number) < 1) throw new Error("Invalid id");
