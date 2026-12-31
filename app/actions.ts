@@ -11,7 +11,7 @@ import { getOptions } from "@/db/options";
 import * as schema from "@/db/schema";
 import { requireAuth } from "@/lib/auth";
 import { getToday } from "@/lib/config";
-import { addDays } from "@/lib/dates";
+import { addDays, isDate } from "@/lib/dates";
 import { POINTS } from "@/lib/game";
 import { isOptionGroup, OPTION_GROUPS } from "@/lib/options";
 import { parseField } from "@/lib/parse";
@@ -229,11 +229,44 @@ export async function renameTask(id: number, title: string) {
   refresh();
 }
 
-/** Points already earned are kept. */
-export async function deleteTask(id: number) {
+/** Reschedules an open task. */
+export async function moveTask(id: number, date: string) {
+  await requireAuth();
+  if (!isDate(date) || date < (await getToday())) throw new Error("Tasks can only move to today or later");
+  const db = await getDb();
+  await db.update(schema.tasks).set({ dueDate: date }).where(and(eq(schema.tasks.id, cleanId(id)), eq(schema.tasks.done, false)));
+  refresh();
+}
+
+type DeletedTask = Pick<typeof schema.tasks.$inferSelect, "id" | "title" | "dueDate" | "isPriority" | "done" | "doneDate">;
+
+/** Points already earned are kept. Returns the task so that the deletion can be undone. */
+export async function deleteTask(id: number): Promise<DeletedTask | undefined> {
   await requireAuth();
   const db = await getDb();
-  await db.delete(schema.tasks).where(eq(schema.tasks.id, cleanId(id)));
+  const { id: key, title, dueDate, isPriority, done, doneDate } = schema.tasks;
+  const [task] = await db.delete(schema.tasks).where(eq(key, cleanId(id))).returning({ id: key, title, dueDate, isPriority, done, doneDate });
+  refresh();
+  return task;
+}
+
+/** Undoes `deleteTask`. The task keeps its id, because its points are filed under it. */
+export async function restoreTask(task: DeletedTask) {
+  await requireAuth();
+  const id = cleanId(task.id);
+  const title = cleanText(task.title);
+  const done = task.done === true;
+  if (!title || !isDate(task.dueDate) || (done && !isDate(task.doneDate))) throw new Error("Invalid task");
+  const db = await getDb();
+  await db.transaction(async (tx) => {
+    await lockPriority(tx);
+    // Only ids that were handed out before: a made-up one would collide with a future task.
+    const [{ issued }] = await tx.select({ issued: sql<boolean>`(select last_value >= ${id} from tasks_id_seq)` }).from(sql`(select 1) as one`);
+    if (!issued) throw new Error("Invalid task");
+    const [other] = await tx.select({ id: schema.tasks.id }).from(schema.tasks).where(openPriority).limit(1);
+    const isPriority = task.isPriority === true && (done || !other);
+    await tx.insert(schema.tasks).values({ id, title, dueDate: task.dueDate, isPriority, done, doneDate: done ? task.doneDate : null }).onConflictDoNothing();
+  });
   refresh();
 }
 

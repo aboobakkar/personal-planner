@@ -20,6 +20,10 @@
 html { background: #e9b9d8; }
 html.dark { background: #171533; }
 
+body:has([data-scene="today"]) .scene-backdrop :is(.scene-peak, .scene-range) { display: none; }
+/* Snow behind the greeting would make it hard to read. */
+.scene-trail .scene-snow { display: none; }
+
 body {
   min-height: 100dvh;
   color: #201c2e;
@@ -52,5 +56,6 @@ body {
     @apply inline-flex size-10 shrink-0 cursor-pointer items-center justify-center rounded-xl text-slate-600 hover:bg-moss/10 hover:text-moss dark:text-slate-300 dark:hover:bg-white/10 dark:hover:text-moss-300;
   }
   .chip { @apply rounded-full bg-moss/10 px-2.5 py-0.5 text-xs font-medium text-moss dark:bg-moss-300/15 dark:text-moss-300; }
+  .chip-late { @apply bg-amber-200 text-amber-950 dark:bg-amber-300/20 dark:text-amber-200; }
   .muted { @apply text-sm text-slate-700 dark:text-slate-300; }
 }

@@ -11,6 +11,9 @@ export default defineConfig({
   },
   test: {
     include: ["tests/{unit,db}/**/*.test.ts"],
+    // Each file starts its own database, which is slow on a busy machine.
+    hookTimeout: 30_000,
+    maxWorkers: 3,
     // An in-memory database, whatever .env or the shell says.
     env: { PLANNER_TEST_DB: "memory://", DATABASE_URL: "", DATABASE_URL_UNPOOLED: "", APP_PASSWORD: "test-pin", AUTH_SECRET: "test-secret-0123456789" },
   },
