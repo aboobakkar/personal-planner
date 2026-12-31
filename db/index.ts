@@ -1,6 +1,6 @@
 import "server-only";
 import { connection } from "next/server";
-import { connect, seed, type Database } from "./connect";
+import { connect, isEmbedded, seed, type Database } from "./connect";
 
 const cache = globalThis as unknown as { plannerDb?: Promise<Database> };
 
@@ -10,7 +10,7 @@ export async function getDb(): Promise<Database> {
   cache.plannerDb ??= (async () => {
     const { db, migrate } = await connect();
     // The embedded database sets itself up; hosted databases use `npm run db:setup`.
-    if (!process.env.DATABASE_URL) {
+    if (isEmbedded()) {
       await migrate();
       await seed(db);
     }
