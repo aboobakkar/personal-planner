@@ -8,7 +8,7 @@ export default async function AppLayout({ children }: { children: React.ReactNod
     <>
       <Nav />
       <div className="lg:pl-62">
-        <main className="relative mx-auto max-w-5xl px-4 pt-[max(1rem,env(safe-area-inset-top))] pb-28 sm:px-6 lg:pb-10">
+        <main className="relative mx-auto max-w-5xl px-4 pt-[max(1rem,env(safe-area-inset-top))] pb-28 sm:px-6 lg:pb-4">
           <HeaderThemeToggle />
           {children}
         </main>

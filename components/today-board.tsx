@@ -68,15 +68,15 @@ export function TodayBoard(props: Props) {
   );
 
   const remaining = total - done;
-  const pill = "glass rounded-full px-3 py-1.5 text-sm font-semibold";
+  const pill = "glass rounded-full px-3 py-1 text-sm font-semibold";
 
   return (
-    <div className="space-y-4">
-      <header className="flex flex-col gap-4 sm:flex-row sm:items-start sm:justify-between">
+    <div className="scenic space-y-3">
+      <header className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
         <div className="min-w-0 flex-1">
           <DateNav today={props.today} />
-          <h1 className="mt-2 font-serif text-4xl leading-[1.05] font-semibold tracking-tight wrap-anywhere sm:text-5xl lg:text-6xl">
-            {props.greeting}, <span className="block">{props.name}</span>
+          <h1 className="font-serif text-4xl leading-tight font-semibold tracking-tight wrap-anywhere">
+            {props.greeting}, <span className="block sm:inline">{props.name}</span>
           </h1>
           <Word year={props.year} word={props.word} />
         </div>
@@ -91,52 +91,55 @@ export function TodayBoard(props: Props) {
               Level {lvl.number} · {lvl.title}
             </li>
           </ul>
-          <div className="glass flex items-center gap-3 rounded-2xl p-3 pr-4">
-            <Ring done={done} total={total} />
-            <div className="min-w-0 text-sm">
-              <p className="font-semibold">
-                {done} of {total} done
-              </p>
-              <p>{total === 0 ? "Nothing planned yet." : remaining === 0 ? "You reached the top!" : `${remaining} more to the top.`}</p>
-              <p className="muted text-xs">{lvl.toNext} points to next level</p>
+          <div className="flex flex-wrap items-center gap-2 sm:flex-row-reverse">
+            <div className="glass flex items-center gap-3 rounded-2xl py-2 pr-4 pl-2">
+              <Ring done={done} total={total} />
+              <div className="min-w-0 text-sm leading-snug">
+                <p className="font-semibold">
+                  {done} of {total} done
+                </p>
+                <p>{total === 0 ? "Nothing planned yet." : remaining === 0 ? "You reached the top!" : `${remaining} more to the top.`}</p>
+                <p className="muted text-xs">{lvl.toNext} points to next level</p>
+              </div>
             </div>
+            <ThemeToggle />
           </div>
-          <ThemeToggle />
         </div>
       </header>
 
-      {/* The gap leaves the summit and cabin in view above the cards. */}
-      <section className="card mt-[clamp(1rem,18vh,10rem)] sm:mt-[clamp(1rem,34vh,22rem)] flex items-center justify-between gap-3">
-        <div className="min-w-0">
+      <section className="card flex items-center justify-between gap-3 py-2.5 sm:px-4 sm:py-2.5">
+        <div className="flex min-w-0 flex-wrap items-baseline gap-x-3">
           <h2 className="card-title">My {props.resetMonth} reset</h2>
           <p className="muted">Reflect, let go and begin again.</p>
         </div>
-        <Link href="/reset" className="btn">
+        <Link href="/reset" className="btn lg:min-h-9">
           Begin
         </Link>
       </section>
 
-      <div className="grid grid-cols-1 items-start gap-4 md:grid-cols-[3fr_2fr]">
-        <section className="card space-y-3">
-          <h2 className="card-title">Today&apos;s priority</h2>
-          {priority && <ul>{taskRow(priority)}</ul>}
-          <PriorityForm />
-        </section>
+      <div className="grid grid-cols-1 items-start gap-3 md:grid-cols-2">
+        <div className="min-w-0 space-y-3">
+          <section className="card space-y-2 sm:p-4">
+            <h2 className="card-title">Today&apos;s priority</h2>
+            {priority && <ul>{taskRow(priority)}</ul>}
+            <PriorityForm />
+          </section>
 
-        <section className="card space-y-3">
-          <h2 className="card-title">Quick add</h2>
-          <QuickAdd />
-          <ul className="space-y-1 empty:hidden">{todays.filter((t) => t !== priority).map(taskRow)}</ul>
-          {tomorrows.length > 0 && (
-            <>
-              <h3 className="muted font-semibold">Tomorrow</h3>
-              <ul className="space-y-1">{tomorrows.map(taskRow)}</ul>
-            </>
-          )}
-        </section>
+          <section className="card space-y-2 sm:p-4">
+            <h2 className="card-title">Quick add</h2>
+            <QuickAdd />
+            <ul className="space-y-1 empty:hidden lg:space-y-0">{todays.filter((t) => t !== priority).map(taskRow)}</ul>
+            {tomorrows.length > 0 && (
+              <>
+                <h3 className="muted font-semibold">Tomorrow</h3>
+                <ul className="space-y-1 lg:space-y-0">{tomorrows.map(taskRow)}</ul>
+              </>
+            )}
+          </section>
+        </div>
+
+        <HabitsCard habits={state.habits} onToggle={(id, done) => toggle({ type: "habit", id, done })} />
       </div>
-
-      <HabitsCard habits={state.habits} onToggle={(id, done) => toggle({ type: "habit", id, done })} />
     </div>
   );
 }
@@ -162,7 +165,7 @@ function Ring({ done, total }: { done: number; total: number }) {
   const circumference = 2 * Math.PI * 42;
   const fraction = total ? done / total : 0;
   return (
-    <div className="relative size-16 shrink-0">
+    <div className="relative size-14 shrink-0">
       <svg viewBox="0 0 100 100" className="size-full -rotate-90" aria-hidden>
         <circle cx="50" cy="50" r="42" strokeWidth="10" className="fill-white/60 stroke-moss/15 dark:fill-white/5 dark:stroke-white/15" />
         <circle
@@ -193,14 +196,14 @@ function TaskRow({ task, overdue, onToggle }: { task: Task; overdue: boolean; on
         <InlineEdit value={task.title} onSave={(v) => renameTask(task.id, v)} onClose={() => setEditing(false)} />
       ) : (
         <>
-          <CheckButton done={task.done} label={task.title} onClick={() => onToggle(!task.done)} />
+          <CheckButton className="lg:size-8" done={task.done} label={task.title} onClick={() => onToggle(!task.done)} />
           <span className={`min-w-0 flex-1 wrap-anywhere ${task.done ? "text-slate-600 line-through dark:text-slate-400" : ""}`}>
             {task.title} {overdue && !task.done && <span className="chip">carried over</span>}
           </span>
-          <button type="button" className="icon-btn" aria-label={`Edit ${task.title}`} onClick={() => setEditing(true)}>
+          <button type="button" className="icon-btn lg:size-8" aria-label={`Edit ${task.title}`} onClick={() => setEditing(true)}>
             <Pencil className="size-4" />
           </button>
-          <button type="button" className="icon-btn" aria-label={`Delete ${task.title}`} onClick={() => start(() => deleteTask(task.id))}>
+          <button type="button" className="icon-btn lg:size-8" aria-label={`Delete ${task.title}`} onClick={() => start(() => deleteTask(task.id))}>
             <Trash2 className="size-4" />
           </button>
         </>
@@ -267,13 +270,13 @@ function Word({ year, word }: { year: number; word: string }) {
   const [editing, setEditing] = useState(false);
   if (editing) {
     return (
-      <div className="mt-3 flex max-w-sm">
+      <div className="mt-1 flex max-w-sm">
         <InlineEdit value={word} maxLength={30} onSave={setWord} onClose={() => setEditing(false)} />
       </div>
     );
   }
   return (
-    <p className="mt-2 font-serif text-lg italic wrap-anywhere">
+    <p className="font-serif text-lg italic wrap-anywhere">
       My word for {year} is{" "}
       <span className="whitespace-nowrap">
       <strong className="text-2xl font-semibold whitespace-normal">{word}</strong>
@@ -291,25 +294,25 @@ function HabitsCard({ habits, onToggle }: { habits: Habit[]; onToggle: (id: numb
   const [pending, start] = useTransition();
 
   return (
-    <section className="card space-y-2">
+    <section className="card space-y-2 sm:p-4">
       <div className="flex items-center justify-between">
         <h2 className="card-title">Habits</h2>
         <span className="muted mr-1 ml-auto">
           {habits.filter((h) => h.done).length} of {habits.length} done
         </span>
-        <button type="button" className="muted min-h-10 cursor-pointer px-2 underline" onClick={() => setManaging(!managing)}>
+        <button type="button" className="muted min-h-10 cursor-pointer px-2 underline lg:min-h-7" onClick={() => setManaging(!managing)}>
           {managing ? "Done" : "Edit"}
         </button>
       </div>
       {habits.length === 0 && <p className="muted">No habits yet. Tap Edit to add one.</p>}
-      <ul className="space-y-1">
+      <ul className="space-y-1 lg:space-y-0">
         {habits.map((habit) => (
-          <li key={habit.id} className="flex items-center gap-1">
+          <li key={habit.id} className="flex min-h-10 items-center gap-1 lg:min-h-8">
             {managing ? (
               <HabitEditor habit={habit} />
             ) : (
               <>
-                <CheckButton done={habit.done} label={habit.name} onClick={() => onToggle(habit.id, !habit.done)} />
+                <CheckButton className="lg:size-8" done={habit.done} label={habit.name} onClick={() => onToggle(habit.id, !habit.done)} />
                 <span className={`min-w-0 flex-1 wrap-anywhere ${habit.done ? "text-slate-600 line-through dark:text-slate-400" : ""}`}>{habit.name}</span>
               </>
             )}

@@ -3,9 +3,9 @@
 import { Check } from "lucide-react";
 import { useTransition } from "react";
 
-export function CheckButton({ done, label, onClick }: { done: boolean; label: string; onClick: () => void }) {
+export function CheckButton({ done, label, onClick, className = "" }: { done: boolean; label: string; onClick: () => void; className?: string }) {
   return (
-    <button type="button" role="checkbox" aria-checked={done} aria-label={label} onClick={onClick} className="flex size-10 shrink-0 cursor-pointer items-center justify-center">
+    <button type="button" role="checkbox" aria-checked={done} aria-label={label} onClick={onClick} className={`flex size-10 shrink-0 cursor-pointer items-center justify-center ${className}`}>
       <span
         className={`flex size-6 items-center justify-center rounded-lg border-2 transition ${done ? "border-moss bg-moss text-white dark:border-moss-300 dark:bg-moss-300 dark:text-moss" : "border-moss/40 dark:border-slate-400"}`}
       >
