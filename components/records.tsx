@@ -56,7 +56,7 @@ function view(resource: ResourceName, r: Row, currency: string): View {
   }
 }
 
-const GRADIENTS = ["from-violet-300 to-pink-200", "from-sky-300 to-indigo-200", "from-emerald-300 to-teal-100", "from-rose-300 to-amber-100"];
+const GRADIENTS = ["from-[#b9a3d0] to-[#efc2da]", "from-[#a3b48a] to-[#e3e6c4]", "from-[#8d915f] to-[#d5d3a8]", "from-[#e6b0d6] to-[#fadbd3]"];
 
 function Item({ resource, row, currency, tile }: { resource: ResourceName; row: Row; currency: string; tile: boolean }) {
   const [editing, setEditing] = useState(false);
@@ -97,8 +97,8 @@ function Item({ resource, row, currency, tile }: { resource: ResourceName; row: 
             </p>
           ))}
           {v.progress !== undefined && (
-            <div className="mt-3 h-2 overflow-hidden rounded-full bg-slate-200 dark:bg-white/10" role="progressbar" aria-valuenow={v.progress} aria-valuemin={0} aria-valuemax={100}>
-              <div className="h-full rounded-full bg-linear-to-r from-violet-500 to-pink-400" style={{ width: `${v.progress}%` }} />
+            <div className="mt-3 h-2 overflow-hidden rounded-full bg-moss/15 dark:bg-white/15" role="progressbar" aria-valuenow={v.progress} aria-valuemin={0} aria-valuemax={100}>
+              <div className="h-full rounded-full bg-moss-600 dark:bg-moss-300" style={{ width: `${v.progress}%` }} />
             </div>
           )}
         </div>

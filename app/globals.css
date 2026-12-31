@@ -2,37 +2,55 @@
 
 @custom-variant dark (&:where(.dark, .dark *));
 
+@theme {
+  --color-moss: #3d4429;
+  --color-moss-600: #58633a;
+  --color-moss-300: #cbd79c;
+}
+
+/* The font variables come from next/font in app/layout.tsx. */
+@theme inline {
+  --font-sans: var(--font-jakarta), ui-sans-serif, system-ui, sans-serif;
+  --font-serif: var(--font-fraunces), ui-serif, Georgia, serif;
+}
+
 :root { color-scheme: light; }
 :root.dark { color-scheme: dark; }
+/* Shows while the scenery paints, and behind iOS overscroll. */
+html { background: #e9b9d8; }
+html.dark { background: #171533; }
 
 body {
   min-height: 100dvh;
-  background: #f5f4f8 radial-gradient(60rem 40rem at 100% 0%, #ede9fe 0%, transparent 60%) fixed;
-  color: #27243a;
+  color: #201c2e;
   -webkit-tap-highlight-color: transparent;
 }
-.dark body {
-  background: #12111c radial-gradient(60rem 40rem at 100% 0%, #221d3d 0%, transparent 60%) fixed;
-  color: #e8e6f3;
+.dark body { color: #f1eef8; }
+
+@utility glass {
+  @apply border border-white/40 bg-white/55 shadow-sm backdrop-blur-md dark:border-white/10 dark:bg-[#171a26]/65;
+}
+
+@utility card-title {
+  @apply font-serif text-lg font-semibold text-[#262b18] dark:text-moss-300;
 }
 
 @layer components {
-  .card {
-    @apply min-w-0 rounded-3xl border border-white/80 bg-white/70 p-4 shadow-sm shadow-violet-900/5 backdrop-blur-xl sm:p-5 dark:border-white/10 dark:bg-white/5;
-  }
-  .card-title { @apply text-sm font-semibold uppercase tracking-wide text-violet-700 dark:text-violet-300; }
+  .card { @apply glass min-w-0 rounded-2xl p-4 sm:p-5; }
+  /* A heading that sits on the scenery rather than inside a card. */
+  .section-title { @apply card-title glass mb-2 w-fit max-w-full rounded-full px-4 py-1; }
   /* 16px text stops iOS from zooming when an input is focused. */
   .input {
-    @apply min-h-11 w-full min-w-0 max-w-full rounded-2xl border border-slate-200 bg-white/90 px-3 py-2 text-base outline-none focus:border-violet-400 focus:ring-2 focus:ring-violet-300/50 dark:border-white/10 dark:bg-slate-900/60;
+    @apply min-h-11 w-full min-w-0 max-w-full rounded-xl border border-moss/20 bg-white/80 px-3 py-2 text-base outline-none placeholder:text-slate-500 focus:border-moss-600 focus:ring-2 focus:ring-moss-600/30 dark:border-white/15 dark:bg-[#0f111a]/70 dark:placeholder:text-slate-400 dark:focus:border-moss-300 dark:focus:ring-moss-300/30;
   }
   input[type="date"].input, input[type="month"].input, input[type="time"].input { -webkit-appearance: none; appearance: none; display: block; }
   .btn {
-    @apply inline-flex min-h-11 shrink-0 cursor-pointer items-center justify-center gap-1.5 rounded-2xl bg-violet-600 px-4 text-sm font-semibold text-white transition hover:bg-violet-700 disabled:cursor-default disabled:opacity-50;
+    @apply inline-flex min-h-11 shrink-0 cursor-pointer items-center justify-center gap-1.5 rounded-xl bg-moss px-4 text-sm font-semibold text-white transition hover:bg-moss-600 disabled:cursor-default disabled:opacity-50 dark:bg-moss-600 dark:hover:bg-[#67733f];
   }
-  .btn-soft { @apply bg-violet-100 text-violet-800 hover:bg-violet-200 dark:bg-white/10 dark:text-violet-200 dark:hover:bg-white/20; }
+  .btn-soft { @apply bg-moss/10 text-moss hover:bg-moss/20 dark:bg-white/10 dark:text-moss-300 dark:hover:bg-white/20; }
   .icon-btn {
-    @apply inline-flex size-10 shrink-0 cursor-pointer items-center justify-center rounded-xl text-slate-500 hover:bg-violet-100 hover:text-violet-700 dark:text-slate-400 dark:hover:bg-white/10 dark:hover:text-violet-200;
+    @apply inline-flex size-10 shrink-0 cursor-pointer items-center justify-center rounded-xl text-slate-600 hover:bg-moss/10 hover:text-moss dark:text-slate-300 dark:hover:bg-white/10 dark:hover:text-moss-300;
   }
-  .chip { @apply rounded-full bg-violet-100 px-2.5 py-0.5 text-xs font-medium text-violet-800 dark:bg-violet-400/15 dark:text-violet-200; }
-  .muted { @apply text-sm text-slate-500 dark:text-slate-400; }
+  .chip { @apply rounded-full bg-moss/10 px-2.5 py-0.5 text-xs font-medium text-moss dark:bg-moss-300/15 dark:text-moss-300; }
+  .muted { @apply text-sm text-slate-700 dark:text-slate-300; }
 }

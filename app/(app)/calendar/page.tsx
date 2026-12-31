@@ -54,7 +54,7 @@ export default async function CalendarPage({ searchParams }: { searchParams: Pro
                 aria-current={isSelected ? "date" : undefined}
                 aria-label={`${formatDate(d)}${hasEvent ? ", has events" : ""}${hasTask ? ", has tasks" : ""}`}
                 className={`flex h-12 min-w-0 flex-col items-center justify-center rounded-xl sm:h-16 ${
-                  isSelected ? "bg-violet-600 text-white" : d === today ? "bg-violet-100 dark:bg-violet-400/20" : "hover:bg-violet-50 dark:hover:bg-white/10"
+                  isSelected ? "bg-moss text-white dark:bg-moss-600" : d === today ? "bg-moss/15 dark:bg-moss-300/20" : "hover:bg-moss/10 dark:hover:bg-white/10"
                 }`}
               >
                 {Number(d.slice(8))}
@@ -68,11 +68,11 @@ export default async function CalendarPage({ searchParams }: { searchParams: Pro
         </div>
       </div>
 
-      <h2 className="card-title mb-2">{formatDate(selected, { weekday: "long", day: "numeric", month: "long" })}</h2>
+      <h2 className="section-title">{formatDate(selected, { weekday: "long", day: "numeric", month: "long" })}</h2>
       {dayTasks.length > 0 && (
         <ul className="card mb-3 space-y-1">
           {dayTasks.map((t) => (
-            <li key={t.id} className={`wrap-anywhere ${t.done ? "text-slate-400 line-through" : ""}`}>
+            <li key={t.id} className={`wrap-anywhere ${t.done ? "text-slate-600 line-through dark:text-slate-400" : ""}`}>
               {t.done ? "✓" : "○"} {t.title}
             </li>
           ))}

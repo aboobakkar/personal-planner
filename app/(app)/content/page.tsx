@@ -24,7 +24,7 @@ export default async function ContentPage({ searchParams }: { searchParams: Prom
           <Link
             key={s}
             href={s ? `/content?status=${s}` : "/content"}
-            className={`${chip} ${active === s ? "bg-violet-600 text-white" : "bg-white/70 dark:bg-white/10"}`}
+            className={`${chip} ${active === s ? "bg-moss text-white dark:bg-moss-600" : "glass"}`}
           >
             {s || "All"} ({s ? rows.filter((r) => r.status === s).length : rows.length})
           </Link>
