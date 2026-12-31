@@ -15,6 +15,13 @@
       "when": 1798729029058,
       "tag": "0001_people_rules",
       "breakpoints": true
+    },
+    {
+      "idx": 2,
+      "version": "7",
+      "when": 1798729564599,
+      "tag": "0002_access",
+      "breakpoints": true
     }
   ]
 }

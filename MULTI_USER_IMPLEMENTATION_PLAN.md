@@ -1,7 +1,7 @@
 # Multi-user implementation plan
 
 Status on 2026-12-31: direction approved with revisions, which are included here. **Phase 0 is merged into `main` (pull request #6).
-Phase 1, steps 1 to 3 are done locally. Step 4 needs separate approval.** Nothing here has been applied to production.
+Phase 1, steps 1 to 4 are done locally. Step 5 needs separate approval.** Nothing here has been applied to production.
 
 ## Decisions
 
@@ -49,7 +49,9 @@ A mistake in one layer must not expose data, because the next one still holds.
 - **`planner_app` (runtime):** reads and writes planner tables, and nothing else. Not an owner, superuser or `BYPASSRLS` role, and a member of no other role. It cannot read sessions, sign-in accounts or invites.
 - **`planner_auth` (runtime):** used only by Better Auth and the admin page, through its own small connection pool. It reads and writes users, sessions, invites and feedback, and has no access to planner tables. Even a fault in the admin page therefore cannot show planner content.
 - Both runtime roles must be **created with SQL**. Neon documents that roles made in its Console or API join `neon_superuser`, which includes `BYPASSRLS`. SQL-created roles do not.
-- At startup, the app refuses to run if its role is a superuser, has `BYPASSRLS` or owns a planner table.
+- When it connects, the app refuses a role that is not the expected one, has administrator rights, belongs to another role, owns or can create anything, or can use a table it should not (`checkRole` in `db/multi-user.ts`).
+- `db/roles.sql` creates the four roles, without passwords, before the first migration. `drizzle-multi/0002_access.sql` holds the rights and policies. No database function runs with more rights than its caller.
+- The app cannot make an owner: it cannot change a role, and can only invite members. The one owner invite is made with `planner_migrator` at launch.
 
 ### How RLS gets the user
 
@@ -57,9 +59,9 @@ A mistake in one layer must not expose data, because the next one still holds.
 - Each planner table has `ENABLE` and `FORCE ROW LEVEL SECURITY`, and separate policies for `SELECT`, `INSERT`, `UPDATE` and `DELETE`. `USING` limits which rows can be seen or changed, and `WITH CHECK` stops a row being created for, or handed to, someone else. An unset or empty value matches no rows, so a forgotten context fails closed.
 - `FORCE` also applies to the owner of the tables. Backups, and any later migration that changes rows, need a path that is allowed to bypass it. Confirm on a Neon development branch which role has that right; `pg_dump` stops with an error instead of silently leaving rows out.
 - If Neon's pooler, the driver or Better Auth turns out not to fit this pattern, work stops and the alternatives are presented first. No workaround is built without approval.
-- **Proven locally** in `poc/rls` (Phase 1, step 1): isolation holds through PgBouncer in transaction mode, with shared connections, failed, cancelled and abandoned transactions.
+- **Proven locally** in `tests/multi` against the real tables: isolation holds through PgBouncer in transaction mode, with shared connections, failed, cancelled and abandoned transactions. `npm run test:server` runs this on a throwaway server.
 - Cost: three extra round trips per page or action. One `withUser` per page and the driver's optional `pipeline` setting keep an 8-query page near 30 ms instead of 100 ms at a simulated 5 ms round trip. Security never depends on it: the same tests pass with it off. Check again on Neon.
-- The embedded local database runs as a superuser, which ignores RLS. `withUser` therefore switches to `planner_app` there, and the RLS tests also run on a real PostgreSQL server.
+- The embedded local database has one all-powerful user, so each query there switches to the restricted role first. The same tests also run on a real PostgreSQL server, where the roles log in themselves.
 
 ## Ownership matrix
 
@@ -119,7 +121,7 @@ A mistake in one layer must not expose data, because the next one still holds.
 ## New database
 
 - **A separate, empty Neon project**, not a branch of the current one. A normal Neon branch starts as a copy of its parent's data and roles. A new project has its own address and passwords, so the old app and all its deployments cannot reach it. Neon Free allows 100 projects.
-- **A fresh set of migrations** in `drizzle-multi/`, for an empty database. `user_id` is required from the start, with per-user unique rules, combined foreign keys, and points keyed by user and source. Step 4 adds the roles and row-level security before any data exists.
+- **A fresh set of migrations** in `drizzle-multi/`, for an empty database. `user_id` is required from the start, with per-user unique rules, combined foreign keys, and points keyed by user and source. It includes the rights and row-level security, so they are in place before any data exists.
 - **Rules in the database itself:** an invite is needed and used up when an account is created; there is one owner, who cannot be deleted, disabled or demoted; disabling an account ends its sessions; one open priority per user.
 - The production migration command refuses a database with a different migration history. Step 6 points it at `drizzle-multi/`; from then on it cannot change the old database.
 - The local embedded database moves to a new folder in `.data/`. The old folder is left alone.
@@ -165,10 +167,10 @@ Each phase has its own branch and pull request, and stops for approval.
 
 Local databases only. Every step ends with all tests passing.
 
-1. **Check the pattern first.** Done locally on 2026-12-31: it holds. Results and rules are in `poc/rls/README.md`. Neon itself still needs checking, with separate approval.
+1. **Check the pattern first.** Done locally on 2026-12-31: it holds. The proof of concept has since become `db/with-user.ts` and `tests/multi`. Neon itself still needs checking, with separate approval.
 2. **Install Better Auth.** Done on 2026-12-31: `better-auth` 1.7.32, pinned, no plugins. Configuration in `lib/better-auth.ts`, tables described in `db/auth-schema.ts`, neither used by the app yet. Sign-up stays closed until sign-in is connected in step 5.
 3. **New schema.** Done on 2026-12-31, on empty local databases only: `db/planner-schema.ts`, `db/auth-schema.ts` and `drizzle-multi/`. It sits beside the current schema, so the app keeps working until step 6 switches the queries over. The old schema and `drizzle/` are removed then.
-4. **Roles and policies**, with a startup check of the runtime role.
+4. **Roles and policies**, with a startup check of the runtime role. Done on 2026-12-31, on local databases only.
 5. **Google sign-in, sessions and `requireUser()`** replace the PIN on the multi-user branch. `main` keeps the PIN and stays deployable until launch.
 6. **Scoped queries, one area at a time:** tasks and habits, points, goals, money, health, content, calendar and reviews, vision, settings. Isolation tests come with each.
 7. **Per-user name, theme, currency, time zone and year**, replacing the fixed ones.

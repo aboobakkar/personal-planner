@@ -1,16 +1,14 @@
-import { eq, getTableName, is, sql } from "drizzle-orm";
-import { getTableConfig, PgTable } from "drizzle-orm/pg-core";
+import { eq, getTableName, sql } from "drizzle-orm";
+import { getTableConfig } from "drizzle-orm/pg-core";
 import { beforeEach, describe, expect, it } from "vitest";
 import * as old from "@/db/schema";
 import * as planner from "@/db/planner-schema";
 import { users } from "@/db/auth-schema";
 import { setUpAccount, STARTER_OPTIONS } from "@/db/starter";
-import { addUser, code, db, empty, migrate, rows } from "./setup";
+import { addUser, admin as db, code, empty, fill, migrate, rows, tables, tablesIn, YEAR } from "./setup";
 
+// These rules are tested as the administrator, whom row-level security does not bind: the tables alone must keep users apart.
 const [UNIQUE, FK, CHECK, MISSING] = ["23505", "23503", "23514", "23502"];
-const tablesIn = (schema: object) => (Object.values(schema) as unknown[]).filter((value): value is PgTable => is(value, PgTable));
-const tables = tablesIn(planner);
-const YEAR = 2027;
 
 let a: string, b: string;
 beforeEach(async () => {
@@ -19,25 +17,6 @@ beforeEach(async () => {
   for (const id of [a, b]) await db.transaction((tx) => setUpAccount(tx, id, { year: YEAR }));
 });
 
-/** One row in every planner table. */
-async function fill(userId: string) {
-  const [habit] = await db.insert(planner.habits).values({ userId, name: "Walk" }).returning();
-  const [goal] = await db.insert(planner.goals).values({ userId, year: YEAR, title: "Goal" }).returning();
-  const date = "2027-02-01";
-  await db.insert(planner.tasks).values({ userId, title: "Task", dueDate: date, isPriority: true });
-  await db.insert(planner.habitLogs).values({ userId, habitId: habit.id, date });
-  await db.insert(planner.goalSubtasks).values({ userId, goalId: goal.id, title: "Step" });
-  await db.insert(planner.pointEvents).values({ userId, source: "review:2027-02", points: 50, date });
-  await db.insert(planner.journal).values({ userId, date, title: "Day" });
-  await db.insert(planner.content).values({ userId, title: "Idea" });
-  await db.insert(planner.transactions).values({ userId, date, kind: "Expense", category: "Food", amount: 100 });
-  await db.insert(planner.healthLogs).values({ userId, date });
-  await db.insert(planner.reviews).values({ userId, month: "2027-02" });
-  await db.insert(planner.events).values({ userId, title: "Event", date });
-  await db.insert(planner.monthPlans).values({ userId, month: "2027-02", theme: "Focus" });
-  await db.insert(planner.visionItems).values({ userId, title: "Dream" });
-  return { habit: habit.id, goal: goal.id };
-}
 const countAll = async (userId: string) =>
   Object.fromEntries<number>(await Promise.all(tables.map(async (table) => [getTableName(table), (await rows<{ n: number }>(sql`select count(*)::int n from ${table} where user_id = ${userId}`))[0].n] as const)));
 

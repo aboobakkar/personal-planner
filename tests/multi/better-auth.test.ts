@@ -4,7 +4,7 @@ import { getAuthTables } from "better-auth/db";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import * as tables from "@/db/auth-schema";
 import { createAuth, handleAuthRequest, readAuthSettings, type Auth } from "@/lib/better-auth";
-import { db, empty, invite } from "./setup";
+import { admin, auth as db, empty, invite } from "./setup";
 
 const ORIGIN = "https://planner.example";
 const settings = { baseURL: ORIGIN, secret: "0f9a".repeat(16), googleClientId: "client-id", googleClientSecret: "client-secret" };
@@ -138,7 +138,7 @@ describe("Google sign-in", () => {
     expect(await db.select().from(tables.sessions)).toHaveLength(1);
   });
   it("saves the user and their Google account together or not at all", async () => {
-    await db.execute(sql`alter table accounts add constraint broken check (account_id <> 'g-1')`);
+    await admin.execute(sql`alter table accounts add constraint broken check (account_id <> 'g-1')`);
     try {
       const written: unknown[] = [];
       for (const method of ["log", "info", "warn", "error"] as const) vi.spyOn(console, method).mockImplementation((...args) => void written.push(...args.map((arg) => (arg instanceof Error ? inspect(arg) : arg))));
@@ -149,7 +149,7 @@ describe("Google sign-in", () => {
       expect(written.join("\n")).toContain("23514");
       expect(written.join("\n")).not.toMatch(/friend@example\.com|SECRET|g-1/);
     } finally {
-      await db.execute(sql`alter table accounts drop constraint broken`);
+      await admin.execute(sql`alter table accounts drop constraint broken`);
     }
   });
 });

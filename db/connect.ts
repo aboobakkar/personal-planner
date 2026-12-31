@@ -41,39 +41,48 @@ type Options = {
   migrations?: string;
 };
 
+type ServerOptions = { environment: Environment; skipLabel?: boolean; max?: number; pipeline?: boolean; env?: Record<string, string | undefined> };
+
+/** Opens a pool on a Postgres server, once both checks in environment.ts have passed. */
+export async function openServer(url: string, { environment, skipLabel = false, max = 5, pipeline = false, env = process.env }: ServerOptions) {
+  checkAddress(url, environment, env);
+  const { Pool } = await import("pg");
+  const { attachDatabasePool } = await import("@vercel/functions");
+  const { drizzle } = await import("drizzle-orm/node-postgres");
+  const pool = new Pool({
+    // pg already treats "require" as "verify-full"; saying so avoids its deprecation warning.
+    connectionString: url.replace("sslmode=require", "sslmode=verify-full"),
+    enableChannelBinding: true,
+    max,
+    pipeline,
+    idleTimeoutMillis: 5_000,
+    // Leaves time for a suspended Neon compute to wake up.
+    connectionTimeoutMillis: 15_000,
+  });
+  // An idle connection the server drops must not crash the process.
+  pool.on("error", (error) => console.error("Database pool:", error.message));
+  // Lets Vercel Fluid compute close idle connections before suspending the function.
+  attachDatabasePool(pool);
+  const db = drizzle(pool, { schema });
+  try {
+    if (!skipLabel) await checkLabel(db, environment);
+  } catch (error) {
+    await pool.end();
+    throw error;
+  }
+  return { db, close: () => pool.end() };
+}
+
 /**
- * With a URL: any Postgres (Neon, Supabase, local) through node-postgres, once both checks in environment.ts have passed.
+ * With a URL: any Postgres (Neon, Supabase, local) through node-postgres.
  * Without one: an embedded Postgres (PGlite) stored in .data/, migrated and seeded automatically.
  */
 export async function connect(url = process.env.DATABASE_URL, { environment = appEnvironment(), skipLabel = false, migrations = migrationsFolder }: Options = {}): Promise<Connection> {
   if (testDir() && process.env.VERCEL) throw new DatabaseSafetyError("PLANNER_TEST_DB is only for tests. Remove it from Vercel.");
   if (url && !testDir()) {
-    checkAddress(url, environment);
-    const { Pool } = await import("pg");
-    const { attachDatabasePool } = await import("@vercel/functions");
-    const { drizzle } = await import("drizzle-orm/node-postgres");
     const { migrate } = await import("drizzle-orm/node-postgres/migrator");
-    const pool = new Pool({
-      // pg already treats "require" as "verify-full"; saying so avoids its deprecation warning.
-      connectionString: url.replace("sslmode=require", "sslmode=verify-full"),
-      enableChannelBinding: true,
-      max: 5,
-      idleTimeoutMillis: 5_000,
-      // Leaves time for a suspended Neon compute to wake up.
-      connectionTimeoutMillis: 15_000,
-    });
-    // An idle connection the server drops must not crash the process.
-    pool.on("error", (error) => console.error("Database pool:", error.message));
-    // Lets Vercel Fluid compute close idle connections before suspending the function.
-    attachDatabasePool(pool);
-    const db = drizzle(pool, { schema });
-    try {
-      if (!skipLabel) await checkLabel(db, environment);
-    } catch (error) {
-      await pool.end();
-      throw error;
-    }
-    return { db, close: () => pool.end(), migrate: () => migrate(db, { migrationsFolder: migrations }) };
+    const { db, close } = await openServer(url, { environment, skipLabel });
+    return { db, close, migrate: () => migrate(db, { migrationsFolder: migrations }) };
   }
 
   if (process.env.VERCEL) {

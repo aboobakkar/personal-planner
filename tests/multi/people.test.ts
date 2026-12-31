@@ -1,9 +1,11 @@
 import { eq, sql } from "drizzle-orm";
 import { beforeEach, describe, expect, it } from "vitest";
 import { invites, rateLimits, sessions, users } from "@/db/auth-schema";
-import { addUser, code, db, empty, invite, rows, signUp } from "./setup";
+import { addUser, admin, auth as db, code, empty, invite, rows, signUp } from "./setup";
 
+// Everything here runs as the restricted sign-in role, except where it says admin.
 const [NOT_INVITED, ROLE, OWNER, BLOCKED, UNIQUE, CHECK] = ["INV01", "INV02", "OWN01", "ACC01", "23505", "23514"];
+const DENIED = "42501";
 const hour = 3_600_000;
 const from = (ms: number) => new Date(Date.now() + ms);
 const session = (userId: string, expiresAt = from(hour)) => db.insert(sessions).values({ userId, token: crypto.randomUUID(), expiresAt });
@@ -73,7 +75,15 @@ describe("the owner", () => {
     expect(await db.select({ role: users.role }).from(users)).toEqual([{ role: "owner" }]);
     expect(await code(addUser("o2@example.com", "owner"))).toBe(UNIQUE);
     const member = await signUp("m@example.com");
-    expect(await code(db.update(users).set({ role: "owner" }).where(eq(users.id, member)))).toBe(UNIQUE);
+    expect(await code(admin.update(users).set({ role: "owner" }).where(eq(users.id, member)))).toBe(UNIQUE);
+  });
+  it("cannot be made by the app: not by changing a role, and not by inviting one", async () => {
+    const member = await addUser("m@example.com");
+    expect(await code(db.update(users).set({ role: "owner" }).where(eq(users.id, member)))).toBe(DENIED);
+    expect(await code(invite("x@example.com", { role: "owner" }))).toBe(DENIED);
+    await invite("x@example.com");
+    expect(await code(db.update(invites).set({ role: "owner" }))).toBe(DENIED);
+    expect(await code(db.update(invites).set({ email: "y@example.com" }))).toBe(DENIED);
   });
   it("cannot be deleted, disabled or demoted, but can change their name", async () => {
     const owner = await addUser("o@example.com", "owner");
@@ -81,7 +91,8 @@ describe("the owner", () => {
     expect(await code(db.delete(users).where(eq(users.id, owner)))).toBe(OWNER);
     expect(await code(db.delete(users))).toBe(OWNER);
     expect(await code(db.update(users).set({ disabledAt: new Date() }))).toBe(OWNER);
-    expect(await code(db.update(users).set({ role: "member" }).where(eq(users.id, owner)))).toBe(OWNER);
+    expect(await code(db.update(users).set({ role: "member" }).where(eq(users.id, owner)))).toBe(DENIED);
+    expect(await code(admin.update(users).set({ role: "member" }).where(eq(users.id, owner)))).toBe(OWNER);
     await db.update(users).set({ name: "New name" }).where(eq(users.id, owner));
     expect(await everyone()).toHaveLength(2);
   });
