@@ -9,3 +9,7 @@ next-env.d.ts
 .neon
 test-results/
 playwright-report/
+# Database dumps hold private data.
+*.dump
+*.dump.*
+backups/

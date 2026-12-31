@@ -1,13 +1,14 @@
 import { mkdirSync } from "node:fs";
 import path from "node:path";
 import type { PgDatabase, PgQueryResultHKT } from "drizzle-orm/pg-core";
+import { appEnvironment, checkAddress, checkLabel, DatabaseSafetyError, type Environment } from "./environment";
 import * as schema from "./schema";
 
 export type Database = PgDatabase<PgQueryResultHKT, typeof schema>;
 
 export const DEFAULT_HABITS = ["30 min walking", "10 min reading", "Radio", "Learn something new"];
 
-const migrationsFolder = path.join(process.cwd(), "drizzle");
+export const migrationsFolder = path.join(process.cwd(), "drizzle");
 
 /** Inserts starter data once. Habits you delete later stay deleted. */
 export async function seed(db: Database) {
@@ -26,17 +27,24 @@ export async function seed(db: Database) {
 /** Set only by the tests. It wins over every connection string, so a test run can never reach a hosted database. */
 const testDir = () => process.env.PLANNER_TEST_DB;
 
-/** A hosted database is set up with `npm run db:setup`; the embedded one sets itself up. */
+/** The embedded database sets itself up. A hosted one is changed only by the commands in scripts/. */
 export const isEmbedded = () => Boolean(testDir()) || !process.env.DATABASE_URL;
 
+type Connection = { db: Database; close: () => Promise<void>; migrate: () => Promise<void> };
+type Options = {
+  environment?: Environment;
+  /** Only for the command that writes the label. */
+  skipLabel?: boolean;
+};
+
 /**
- * With a URL: any Postgres (Neon, Supabase, local) through node-postgres.
+ * With a URL: any Postgres (Neon, Supabase, local) through node-postgres, once both checks in environment.ts have passed.
  * Without one: an embedded Postgres (PGlite) stored in .data/, migrated and seeded automatically.
  */
-export async function connect(
-  url = process.env.DATABASE_URL,
-): Promise<{ db: Database; close: () => Promise<void>; migrate: () => Promise<void> }> {
+export async function connect(url = process.env.DATABASE_URL, { environment = appEnvironment(), skipLabel = false }: Options = {}): Promise<Connection> {
+  if (testDir() && process.env.VERCEL) throw new DatabaseSafetyError("PLANNER_TEST_DB is only for tests. Remove it from Vercel.");
   if (url && !testDir()) {
+    checkAddress(url, environment);
     const { Pool } = await import("pg");
     const { attachDatabasePool } = await import("@vercel/functions");
     const { drizzle } = await import("drizzle-orm/node-postgres");
@@ -55,6 +63,12 @@ export async function connect(
     // Lets Vercel Fluid compute close idle connections before suspending the function.
     attachDatabasePool(pool);
     const db = drizzle(pool, { schema });
+    try {
+      if (!skipLabel) await checkLabel(db, environment);
+    } catch (error) {
+      await pool.end();
+      throw error;
+    }
     return { db, close: () => pool.end(), migrate: () => migrate(db, { migrationsFolder }) };
   }
 

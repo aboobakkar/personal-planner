@@ -3,16 +3,20 @@
   "version": "0.1.0",
   "private": true,
   "scripts": {
-    "dev": "next dev",
+    "dev": "tsx scripts/check-db.ts && next dev",
     "build": "npm run lint && npm run typecheck && next build",
-    "vercel-build": "tsx scripts/setup-db.ts --if-configured && npm run build",
+    "vercel-build": "tsx scripts/check-db.ts --vercel && npm run build",
     "start": "next start",
     "lint": "eslint . --max-warnings=0",
     "typecheck": "next typegen && tsc --noEmit",
     "test": "vitest run",
     "test:e2e": "playwright test",
     "db:generate": "drizzle-kit generate",
+    "db:check": "tsx scripts/check-db.ts",
     "db:setup": "tsx scripts/setup-db.ts",
+    "db:label": "tsx scripts/label-db.ts",
+    "db:verify-backup": "tsx scripts/verify-backup.ts",
+    "db:migrate:production": "tsx scripts/migrate-production.ts",
     "icons": "node scripts/make-icons.mjs"
   },
   "dependencies": {
