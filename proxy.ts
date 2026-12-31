@@ -28,7 +28,7 @@ const SESSION_COOKIES = ["better-auth.session_token", "__Secure-better-auth.sess
 
 export async function proxy(request: NextRequest) {
   const { pathname } = request.nextUrl;
-  const open = pathname === "/login" || pathname.startsWith("/api/auth/");
+  const open = pathname === "/login" || pathname === "/privacy" || pathname.startsWith("/api/auth/");
   if (!open && !SESSION_COOKIES.some((name) => request.cookies.has(name))) {
     return NextResponse.redirect(new URL("/login", request.url));
   }

@@ -1,6 +1,6 @@
 "use client";
 
-import { BookOpen, CalendarDays, Flag, Grip, HeartPulse, Images, LogOut, Menu, Mountain, Settings, Sun, SquarePlay, Wallet, X } from "lucide-react";
+import { BookOpen, CalendarDays, Flag, Grip, HeartPulse, Images, LogOut, Menu, Mountain, Settings, ShieldCheck, Sun, SquarePlay, UserRound, Wallet, X } from "lucide-react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { useEffect, useRef, useState } from "react";
@@ -18,14 +18,16 @@ const LINKS = [
   { href: "/year", label: "Year", icon: Grip },
   { href: "/vision", label: "Vision board", icon: Images },
   { href: "/settings", label: "Settings", icon: Settings },
+  { href: "/account", label: "Account", icon: UserRound },
 ];
+const OWNER_LINKS = [...LINKS, { href: "/admin", label: "Admin", icon: ShieldCheck }];
 const TABS = ["/", "/calendar", "/goals", "/health"];
 
-function LinkList({ onNavigate }: { onNavigate?: () => void }) {
+function LinkList({ owner, onNavigate }: { owner: boolean; onNavigate?: () => void }) {
   const path = usePathname();
   return (
     <nav className="flex flex-col gap-1" aria-label="All pages">
-      {LINKS.map(({ href, label, icon: Icon }) => (
+      {(owner ? OWNER_LINKS : LINKS).map(({ href, label, icon: Icon }) => (
         <Link
           key={href}
           href={href}
@@ -46,7 +48,8 @@ function LinkList({ onNavigate }: { onNavigate?: () => void }) {
   );
 }
 
-export function Nav({ year }: { year: number }) {
+/** `owner` only decides whether the link to the admin page is shown. The page checks for itself. */
+export function Nav({ year, owner }: { year: number; owner: boolean }) {
   const path = usePathname();
   const [open, setOpen] = useState(false);
   const menu = useRef<HTMLDialogElement>(null);
@@ -67,7 +70,7 @@ export function Nav({ year }: { year: number }) {
     <>
       <aside className="fixed inset-y-3 left-3 hidden w-56 overflow-y-auto rounded-3xl glass p-3 lg:block">
         <p className="mt-2 mb-5 px-3 font-serif text-4xl font-medium tracking-wide">{year}</p>
-        <LinkList />
+        <LinkList owner={owner} />
       </aside>
 
       <nav aria-label="Main" className="fixed inset-x-0 bottom-0 z-30 flex border-t border-(--surface-border) bg-[#fdfbfa] px-1 pb-[env(safe-area-inset-bottom)] lg:hidden dark:bg-[#12131d]">
@@ -97,7 +100,7 @@ export function Nav({ year }: { year: number }) {
               <X className="size-5" />
             </button>
           </div>
-          <LinkList onNavigate={close} />
+          <LinkList owner={owner} onNavigate={close} />
         </div>
       </dialog>
     </>

@@ -82,9 +82,9 @@ as postgres planner -c "drop database live"
 contents checked "'$ann'" > "$work/expected"
 
 # Recovery, as in README.md.
-as boss recovered -f db/roles.sql -c "grant planner_migrator to boss with inherit true, set true"
+as boss recovered -f db/roles.sql -c "grant planner_migrator to current_user with inherit true, set true"
 pg_restore --exit-on-error --single-transaction --dbname="$(address boss recovered)" "$work/live.dump"
-as boss recovered -c "revoke planner_migrator from boss" 
+as boss recovered -c "revoke planner_migrator from current_user"
 as boss recovered -c "grant select, delete on users to boss" 2> /dev/null && stop "the administrator still has the rights of the tables' owner"
 as planner_auth recovered -c "create temporary table x (id uuid)" 2> /dev/null && stop "the sign-in role can create tables"
 as planner_auth recovered -c "delete from users where id = any (string_to_array('$(paste -sd, "$work/deleted.txt")', ',')::uuid[])"

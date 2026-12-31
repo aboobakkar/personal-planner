@@ -52,6 +52,7 @@ export function createAuth(db: Parameters<typeof drizzleAdapter>[0], settings: A
       additionalFields: {
         role: { type: "string", required: false, input: false },
         disabledAt: { type: "date", required: false, input: false },
+        lastActiveOn: { type: "string", required: false, input: false },
       },
       validateUserInfo: ({ user }) => (user.emailVerified === true ? undefined : { error: "sign_in_refused" }),
     },
@@ -70,7 +71,8 @@ export function createAuth(db: Parameters<typeof drizzleAdapter>[0], settings: A
     // The memory default would give every server its own count.
     rateLimit: { enabled: true, storage: "database", window: 60, max: 60, customRules: { "/sign-in/social": { window: 60, max: 10 } } },
     databaseHooks: {
-      // Data we do not need is not kept: Google's tokens, and the address a session came from.
+      // Data we do not need is not kept: Google's picture and tokens, and the address a session came from.
+      user: { create: { before: async (user) => ({ data: { ...user, image: null } }) } },
       account: {
         create: {
           before: async (account) => ({

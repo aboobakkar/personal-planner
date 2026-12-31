@@ -1,6 +1,6 @@
 "use server";
 
-import { and, eq, isNotNull, isNull, lt, max, sql } from "drizzle-orm";
+import { and, eq, inArray, isNotNull, isNull, lt, max, sql } from "drizzle-orm";
 import type { PgColumn, PgTable } from "drizzle-orm/pg-core";
 import { refresh } from "next/cache";
 import { unstable_rethrow } from "next/navigation";
@@ -14,6 +14,7 @@ import { CURRENCIES } from "@/lib/money";
 import { isOptionGroup, OPTION_GROUPS } from "@/lib/options";
 import { parseField } from "@/lib/parse";
 import { RESOURCES, type Field, type ResourceName } from "@/lib/resources";
+import { DEFAULT_CATEGORIES, LIFE_CATEGORIES, STARTER_HABITS } from "@/lib/starters";
 
 const { goals, goalSubtasks, habitLogs, habits, plannerOptions, planningYears, pointEvents, preferences, tasks } = schema;
 
@@ -378,6 +379,43 @@ export async function deleteOption(id: number): Promise<ActionResult> {
   return result;
 }
 
+/* ---------- Welcome page ---------- */
+
+export type FirstChoices = { name: string; year: number; word: string; currency: string; timeZone: string | null; habits: string[]; categories: string[] };
+
+const isYear = (year: unknown): year is number => Number.isInteger(year) && (year as number) >= 2000 && (year as number) <= 2100;
+const isCurrency = (currency: unknown): currency is string => typeof currency === "string" && Object.hasOwn(CURRENCIES, currency);
+const chosenFrom = (offered: string[], chosen: unknown) => (Array.isArray(chosen) ? offered.filter((item) => chosen.includes(item)) : []);
+
+/** Finishes the welcome page, once per account. Null skips it: everything then stays as the account started. */
+export async function completeWelcome(choices: FirstChoices | null): Promise<ActionResult> {
+  await requireUser();
+  if (choices) {
+    if (!isYear(choices.year) || !isCurrency(choices.currency) || (choices.timeZone !== null && !isTimeZone(choices.timeZone))) return { error: "Please check your choices." };
+  }
+  await asUser(async ({ tx, userId, mine }) => {
+    const first = await tx.update(preferences).set({ onboardedAt: new Date() }).where(mine(preferences, isNull(preferences.onboardedAt))).returning({ userId: preferences.userId });
+    if (first.length === 0 || !choices) return;
+    const { year, currency, timeZone } = choices;
+    const word = cleanText(choices.word, 30);
+    await tx.insert(planningYears).values({ userId, year, word }).onConflictDoUpdate({ target: [planningYears.userId, planningYears.year], set: { word } });
+    await tx.update(preferences).set({ displayName: cleanText(choices.name, 40), activeYear: year, currency, timeZone }).where(mine(preferences));
+
+    const habitNames = chosenFrom(STARTER_HABITS, choices.habits);
+    if (habitNames.length > 0) await tx.insert(habits).values(habitNames.map((name) => ({ userId, name })));
+
+    const categories = chosenFrom(LIFE_CATEGORIES, choices.categories);
+    const unwanted = DEFAULT_CATEGORIES.filter((label) => !categories.includes(label));
+    if (unwanted.length > 0) await tx.delete(plannerOptions).where(mine(plannerOptions, eq(plannerOptions.groupKey, "goal_area"), inArray(plannerOptions.label, unwanted)));
+    const added = categories.filter((label) => !DEFAULT_CATEGORIES.includes(label));
+    if (added.length > 0) {
+      const rows = added.map((label, i) => ({ userId, groupKey: "goal_area", label, sortOrder: DEFAULT_CATEGORIES.length + i + 1 }));
+      await tx.insert(plannerOptions).values(rows).onConflictDoNothing();
+    }
+  });
+  return {};
+}
+
 /* ---------- Preferences ---------- */
 
 /** An empty name goes back to the one from the Google account. */
@@ -398,7 +436,7 @@ export async function setTheme(theme: "light" | "dark" | "auto") {
 
 export async function setCurrency(currency: string) {
   await requireUser();
-  if (typeof currency !== "string" || !Object.hasOwn(CURRENCIES, currency)) throw new Error("Unknown currency");
+  if (!isCurrency(currency)) throw new Error("Unknown currency");
   await setPreference({ currency });
   refresh();
 }
@@ -420,7 +458,7 @@ export async function setShowCompleted(show: boolean) {
 /** Switches to a year, and starts it if it is new. Everything saved for other years stays. */
 export async function setYear(year: number) {
   await requireUser();
-  if (!Number.isInteger(year) || year < 2000 || year > 2100) throw new Error("Unknown year");
+  if (!isYear(year)) throw new Error("Unknown year");
   await asUser(async ({ tx, userId, mine }) => {
     await tx.insert(planningYears).values({ userId, year }).onConflictDoNothing();
     await tx.update(preferences).set({ activeYear: year }).where(mine(preferences));

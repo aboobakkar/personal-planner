@@ -1,6 +1,6 @@
 import "server-only";
 import { cache } from "react";
-import { and, DrizzleQueryError, eq, type SQL } from "drizzle-orm";
+import { and, DrizzleQueryError, eq, sql, type SQL } from "drizzle-orm";
 import type { PgColumn } from "drizzle-orm/pg-core";
 import { requireUser } from "@/lib/auth";
 import { deviceTimeZone } from "@/lib/config";
@@ -18,6 +18,8 @@ export type Profile = {
   theme: "light" | "dark" | "auto";
   currency: string;
   showCompleted: boolean;
+  /** Whether the welcome page was finished or skipped. */
+  onboarded: boolean;
   /** As chosen in Settings. Null means the device's, and `zone` is the one in use. */
   timeZone: string | null;
   zone: string;
@@ -50,6 +52,7 @@ export async function asUser<T>(work: (scope: Scope) => Promise<T>): Promise<T> 
           .select({
             name: preferences.displayName, word: planningYears.word, year: preferences.activeYear, theme: preferences.theme,
             currency: preferences.currency, showCompleted: preferences.showCompleted, timeZone: preferences.timeZone,
+            onboarded: sql<boolean>`${preferences.onboardedAt} is not null`,
           })
           .from(preferences)
           .innerJoin(planningYears, and(eq(planningYears.userId, preferences.userId), eq(planningYears.year, preferences.activeYear)))

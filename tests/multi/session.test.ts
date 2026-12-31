@@ -45,7 +45,7 @@ describe("requireUser", () => {
   it("gives the person the session belongs to, whatever else the request says", async () => {
     const [b, a] = [await signIn("b@example.com"), await signIn("a@example.com")];
     for (const name of ["x-user-id", "x-user", "authorization", "x-middleware-subrequest"]) request.headers.set(name, b.userId);
-    expect(await requireUser()).toEqual({ id: a.userId, name: "a@example.com", email: "a@example.com", role: "member" });
+    expect(await requireUser()).toEqual({ id: a.userId, name: "a@example.com", email: "a@example.com", role: "member", sessionId: expect.any(String), recentlySignedIn: true });
     expect(requireUser).toHaveLength(0);
   });
   it("refuses requests without a real session", async () => {

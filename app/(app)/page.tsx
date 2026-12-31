@@ -1,4 +1,5 @@
 import { asc, eq, isNull, or, sql } from "drizzle-orm";
+import { redirect } from "next/navigation";
 import { TodayBoard } from "@/components/today-board";
 import { asUser } from "@/db/planner";
 import { events, habitLogs, habits, pointEvents, tasks } from "@/db/planner-schema";
@@ -23,6 +24,7 @@ export default async function TodayPage() {
     return { profile, taskRows, habitRows, logs, total, dates, eventRows };
   });
 
+  if (!profile.onboarded) redirect("/welcome");
   const { today } = profile;
   const hour = hourIn(profile.zone);
   const greeting = hour >= 5 && hour < 12 ? "Good morning" : hour >= 12 && hour < 17 ? "Good afternoon" : "Good evening";

@@ -44,6 +44,8 @@ Then invite yourself while `npm run dev` is stopped, start it, and open <http://
 npm run invite -- --owner   # the one owner; without --owner it invites a member
 ```
 
+The owner invites everyone else on the **Admin** page. No email is sent: tell the person yourself.
+
 ## Databases
 
 Local runs, tests and previews are kept away from production by two checks. Both must pass before anything else happens:
@@ -110,6 +112,32 @@ hold private data: encrypt the dump before storing it elsewhere, and drop the lo
 
 Do not store these addresses in a file or in Vercel.
 
+### Backups and recovery
+
+Weekly once others use the app, and before every migration. Keep both files with a different provider than the database, and the
+passphrase in a password manager, not beside them. Delete them after 35 days: the privacy page promises it.
+
+```bash
+day=$(date +%F)
+pg_dump --format=custom --file=backups/$day.dump "$PRODUCTION_BACKUP_URL"
+psql "$PRODUCTION_BACKUP_URL" -At -c "select id from deleted_accounts" > backups/$day-deleted.txt   # ids only
+gpg --symmetric --cipher-algo AES256 backups/$day.dump      # keep the .gpg file, delete the plain one after checking it
+RESTORE_CHECK_URL=... npm run db:verify-backup -- backups/$day.dump   # monthly, and before a migration
+```
+
+To recover, always into a new, empty database, never over the old one:
+
+```bash
+gpg --output restore.dump --decrypt backups/<day>.dump.gpg
+psql "$NEW_ADMIN_URL" -f db/roles.sql -c "grant planner_migrator to current_user with inherit true, set true"
+pg_restore --exit-on-error --single-transaction --dbname="$NEW_ADMIN_URL" restore.dump
+psql "$NEW_ADMIN_URL" -c "revoke planner_migrator from current_user"
+# As planner_auth: delete the accounts deleted since the dump. Use the newest list, from the old database if it can still be read.
+psql "$NEW_AUTH_URL" -c "delete from users where id = any (string_to_array('$(paste -sd, deleted.txt)', ',')::uuid[])"
+```
+
+Then give the four roles passwords, label the database, and change the two addresses in Vercel.
+
 ## Tests
 
 ```bash
@@ -117,10 +145,11 @@ npm test                                          # rules and server actions, on
 npx playwright install chromium-headless-shell    # once
 npx next build && npm run test:e2e                # the built app in a browser, on a new database in .data/e2e
 PG_BIN=... PGBOUNCER=... npm run test:server      # tests/multi and tests/planner on a real PostgreSQL behind PgBouncer
+PG_BIN=... PGBOUNCER=... npm run test:recovery    # set up, back up, lose and recover a database with the commands below
 ```
 
 `tests/planner/isolation.test.ts` lets two people use every page and every action, once with row-level security and once with only the
-app's own filters. A new page or action without an entry there fails.
+app's own filters. A new page or action without an entry there fails. `people.test.ts` does the same for the account and admin pages.
 
 Tests use memory, `.data/e2e` or a throwaway server on this computer, so they cannot reach a hosted database.
 The browser tests cover saving, security headers, accessibility (axe, both themes) and nine screen widths.
@@ -136,7 +165,8 @@ The browser tests cover saving, security headers, accessibility (axe, both theme
    - remove `DATABASE_URL`, `DATABASE_URL_UNPOOLED` and `APP_PASSWORD`; the build stops while they are there
 4. Set the Vercel function region next to the database (Singapore, `sin1`, for this Neon project).
 5. Keep "Automatically expose System Environment Variables" on. Without it, the build stops, because it cannot tell production from preview.
-6. Create the tables (see "Production migrations"), then deploy.
+6. Create the tables (see "Production migrations").
+7. Invite yourself as the owner, with the address of `planner_migrator`: `npm run invite -- --production`. Then deploy.
 
 Give previews no database, or a separate one with its host in `NON_PRODUCTION_DB_HOSTS` and the label `preview`. A preview build with
 any other database stops.
@@ -155,6 +185,14 @@ The app needs a connection; offline it shows a short notice and stores no planne
   in the database on every request, so signing out or disabling an account works at once. Every page and action calls `requireUser()`.
 - **Whose data:** pages and actions reach the planner only through `asUser()` in `db/planner.ts`. It takes the user from the session, filters
   every query with `mine(...)`, and PostgreSQL itself hides everyone else's rows. Someone else's id behaves like a missing record.
+- **Welcome page:** shown once, before the first visit to Today. Name, year, word, currency, time zone, theme, habits and goal areas, or
+  skip. What is offered is in `lib/starters.ts`.
+- **Account page:** devices, feedback (10 a day), a download of everything stored about the person (`/export`), and deletion. Deleting
+  needs a sign-in within the last 10 minutes and the typed address, and removes everything in one statement.
+- **Admin page:** only for the owner; for everyone else it does not exist. It uses the sign-in role, which cannot read planner tables, so
+  it can show accounts, invites and feedback, but never what anyone planned.
+- **Signing out:** the login page loads itself anew when someone arrives from the planner, because the router keeps visited pages in
+  memory and the Back button could show them (`components/forget-pages.tsx`).
 - **Points:** task 10, priority 20, habit 5, goal sub-task 5, monthly review 50. A level is 100 points. The streak counts
   consecutive days on which you earned points. Undoing a tick takes its points back; deleting a finished task keeps them.
 - **Priority:** one open priority at a time. The card shows it, or the one finished today if none is open. Setting a new one turns
@@ -180,9 +218,10 @@ The app needs a connection; offline it shows a short notice and stores no planne
 | Path | What is in it |
 | --- | --- |
 | `app/(app)/` | one folder per tab |
-| `app/actions.ts` | all server actions |
+| `app/actions.ts` | all planner actions; `account-actions.ts` and `admin-actions.ts` for people |
 | `lib/resources.ts` | form fields for journal, goals, money and the other record types |
 | `db/planner.ts` | `asUser()`, the only way to planner data |
+| `db/people.ts` | `asPerson()` and `asOwner()`, for accounts, invites and feedback |
 | `db/planner-schema.ts`, `db/auth-schema.ts`, `drizzle-multi/` | tables and their migrations (after changes: `npm run db:generate`; production: see "Databases") |
 | `proxy.ts` | redirects signed-out visitors to the login page and sets the content security policy |
 | `tests/` | `unit`, `db` (commands), `multi` (accounts, roles, access rules), `planner` (actions, two-user isolation) and `e2e` (browser) |

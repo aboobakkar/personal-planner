@@ -11,7 +11,8 @@ const GoogleLogo = () => (
   </svg>
 );
 
-export function LoginForm({ error }: { error?: string }) {
+/** Goes to Google and comes back to `callbackURL`, a page of this site. */
+export function GoogleButton({ error, label = "Sign in with Google", callbackURL = "/" }: { error?: string; label?: string; callbackURL?: string }) {
   const [problem, setProblem] = useState(error);
   const [pending, setPending] = useState(false);
 
@@ -29,7 +30,7 @@ export function LoginForm({ error }: { error?: string }) {
       const response = await fetch("/api/auth/sign-in/social", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ provider: "google", callbackURL: "/" }),
+        body: JSON.stringify({ provider: "google", callbackURL }),
       });
       if (response.status === 429) throw new Error("Too many attempts. Wait a minute, then try again.");
       const { url } = response.ok ? ((await response.json()) as { url?: string }) : {};
@@ -45,7 +46,7 @@ export function LoginForm({ error }: { error?: string }) {
     <div className="space-y-3">
       <button type="button" onClick={signIn} disabled={pending} className="btn w-full gap-3 border border-slate-400 bg-white text-slate-800 hover:bg-slate-50 dark:bg-white dark:hover:bg-slate-100">
         <GoogleLogo />
-        {pending ? "Opening Google…" : "Sign in with Google"}
+        {pending ? "Opening Google…" : label}
       </button>
       {problem && (
         <p role="alert" className="text-center text-sm text-rose-800 dark:text-rose-200">

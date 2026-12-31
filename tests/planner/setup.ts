@@ -25,6 +25,9 @@ vi.mock("next/navigation", () => ({
   redirect: (url: string) => {
     throw Object.assign(new Error(`REDIRECT ${url}`), { digest: "NEXT_REDIRECT" });
   },
+  notFound: () => {
+    throw Object.assign(new Error("NOT FOUND"), { digest: "NEXT_HTTP_ERROR_FALLBACK;404" });
+  },
   unstable_rethrow: (error: { digest?: string }) => {
     if (error.digest) throw error;
   },
