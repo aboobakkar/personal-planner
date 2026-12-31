@@ -9,7 +9,7 @@ Working record for the improvement project. Newest results are at the bottom of 
 - Deleting a completed task or sub-task keeps the points it earned.
 - P0 needs no database migration and rewrites no existing rows.
 - The planner becomes multi-user before P1. Design and decisions: `MULTI_USER_IMPLEMENTATION_PLAN.md`.
-- Builds never change a database. Production migrations are a separate command with their own address and a typed confirmation.
+- Builds never change a database. Production migrations are a separate command with their own address, a verified backup and a typed confirmation.
 
 ## P0 checklist
 
@@ -70,8 +70,8 @@ input and checkbox borders at least 3.2:1. This does not cover text placed direc
 3. [ ] Multi-user foundation: sign-in, database roles, row-level security, scoped queries (Phase 1).
 4. [ ] Local migration rehearsal and security testing (Phase 2).
 5. [ ] Onboarding and invite-only beta, then the production cutover (Phases 3 and 4).
-6. [ ] P1: goal priority, money categories, budgets and the rest.
-7. [ ] P2.
+6. [ ] P1: goal priority, money categories, budgets and the rest (Phase 5).
+7. [ ] P2, after feedback from real users (Phase 6).
 
 Every step needs approval before it starts. Rules for all later migrations, P1 and P2:
 
