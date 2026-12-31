@@ -88,7 +88,7 @@ function SubtaskRow({ subtask, onToggle }: { subtask: Subtask; onToggle: (isDone
   return (
     <li className={`flex items-center ${pending ? "opacity-40" : ""}`}>
       <CheckButton done={subtask.isDone} label={subtask.title} onClick={() => onToggle(!subtask.isDone)} />
-      <span className={`min-w-0 flex-1 wrap-anywhere ${subtask.isDone ? "text-slate-600 line-through dark:text-slate-400" : ""}`}>{subtask.title}</span>
+      <span className={`min-w-0 flex-1 wrap-anywhere ${subtask.isDone ? "text-slate-600 line-through dark:text-slate-300" : ""}`}>{subtask.title}</span>
       <button type="button" className="icon-btn" aria-label={`Rename ${subtask.title}`} onClick={() => setEditing(true)}>
         <Pencil className="size-4" />
       </button>

@@ -45,7 +45,7 @@ export function OptionList({ group, options }: { group: OptionGroup; options: Op
         </button>
       </form>
       {error && (
-        <p role="alert" className="text-sm text-rose-700 dark:text-rose-300">
+        <p role="alert" className="text-sm text-rose-800 dark:text-rose-200">
           {error}
         </p>
       )}

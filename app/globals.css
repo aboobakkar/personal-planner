@@ -14,8 +14,29 @@
   --font-serif: var(--font-fraunces), ui-serif, Georgia, serif;
 }
 
-:root { color-scheme: light; }
-:root.dark { color-scheme: dark; }
+:root {
+  color-scheme: light;
+  /* Cards and other panels. The scenery stays visible around them, but must not compete with the text on them. */
+  --surface: rgb(255 255 255 / 0.74);
+  --surface-border: rgb(255 255 255 / 0.6);
+  --surface-blur: 8px;
+  /* Laid over the scenery to calm it down. */
+  --veil: transparent;
+  --control: rgb(255 255 255 / 0.9);
+  --control-border: rgb(61 68 41 / 0.75);
+}
+:root.dark {
+  color-scheme: dark;
+  --surface: rgb(36 34 60 / 0.86);
+  --surface-border: rgb(255 255 255 / 0.12);
+  --control: rgb(15 17 26 / 0.8);
+  --control-border: rgb(255 255 255 / 0.6);
+}
+/* Pages for reading and entering data. Nothing shows through enough to need blurring, which is slow to draw. */
+:root:has([data-scene="calm"]) { --surface: rgb(255 255 255 / 0.86); --surface-blur: 0px; --veil: rgb(247 240 240 / 0.45); }
+:root.dark:has([data-scene="calm"]) { --surface: rgb(36 34 60 / 0.9); --veil: rgb(23 21 51 / 0.45); }
+:root:has([data-scene="plain"]) { --surface: rgb(255 255 255 / 0.92); --surface-blur: 0px; --veil: rgb(247 240 240 / 0.82); }
+:root.dark:has([data-scene="plain"]) { --surface: rgb(36 34 60 / 0.95); --veil: rgb(23 21 51 / 0.85); }
 /* Shows while the scenery paints, and behind iOS overscroll. */
 html { background: #e9b9d8; }
 html.dark { background: #171533; }
@@ -31,8 +52,16 @@ body {
 }
 .dark body { color: #f1eef8; }
 
+/* One focus ring for everything that has no style of its own. */
+:where(a, button, summary, [tabindex]):focus-visible { outline: 2px solid #3d4429; outline-offset: 2px; }
+.dark :where(a, button, summary, [tabindex]):focus-visible { outline-color: #cbd79c; }
+
+@media (prefers-reduced-motion: reduce) {
+  *, ::before, ::after { animation: none !important; transition-duration: 0.01ms !important; scroll-behavior: auto !important; }
+}
+
 @utility glass {
-  @apply border border-white/40 bg-white/45 shadow-sm backdrop-blur-md dark:border-white/10 dark:bg-[#2c2a48]/45;
+  @apply border border-(--surface-border) bg-(--surface) shadow-sm backdrop-blur-(--surface-blur);
 }
 
 @utility card-title {
@@ -45,7 +74,7 @@ body {
   .section-title { @apply card-title glass mb-2 w-fit max-w-full rounded-full px-4 py-1; }
   /* 16px text stops iOS from zooming when an input is focused. */
   .input {
-    @apply min-h-11 w-full min-w-0 max-w-full rounded-xl border border-moss/20 bg-white/80 px-3 py-2 text-base outline-none placeholder:text-slate-500 focus:border-moss-600 focus:ring-2 focus:ring-moss-600/30 dark:border-white/15 dark:bg-[#0f111a]/70 dark:placeholder:text-slate-400 dark:focus:border-moss-300 dark:focus:ring-moss-300/30;
+    @apply min-h-11 w-full min-w-0 max-w-full rounded-xl border border-(--control-border) bg-(--control) px-3 py-2 text-base outline-none placeholder:text-slate-600 focus:border-moss-600 focus:ring-2 focus:ring-moss-600 dark:placeholder:text-slate-300 dark:focus:border-moss-300 dark:focus:ring-moss-300;
   }
   input[type="date"].input, input[type="month"].input, input[type="time"].input { -webkit-appearance: none; appearance: none; display: block; }
   .btn {

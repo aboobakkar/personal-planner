@@ -93,7 +93,7 @@ export function RecordForm({
           </button>
         )}
         {message && (
-          <p role="status" className={`text-sm ${message.error ? "text-rose-700 dark:text-rose-300" : "text-emerald-800 dark:text-emerald-300"}`}>
+          <p role="status" className={`text-sm ${message.error ? "text-rose-800 dark:text-rose-200" : "text-emerald-800 dark:text-emerald-300"}`}>
             {message.text}
           </p>
         )}

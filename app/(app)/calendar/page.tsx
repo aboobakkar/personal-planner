@@ -72,7 +72,7 @@ export default async function CalendarPage({ searchParams }: { searchParams: Pro
       {dayTasks.length > 0 && (
         <ul className="card mb-3 space-y-1">
           {dayTasks.map((t) => (
-            <li key={t.id} className={`wrap-anywhere ${t.done ? "text-slate-600 line-through dark:text-slate-400" : ""}`}>
+            <li key={t.id} className={`wrap-anywhere ${t.done ? "text-slate-600 line-through dark:text-slate-300" : ""}`}>
               {t.done ? "✓" : "○"} {t.title}
             </li>
           ))}

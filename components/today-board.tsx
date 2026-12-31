@@ -276,7 +276,7 @@ function TaskRow({ task, today, onToggle }: { task: Task; today: string; onToggl
     <li className={pending ? "opacity-40" : ""}>
       <div className="flex items-center">
         <CheckButton className="mr-1 lg:size-8" done={task.done} label={task.title} onClick={() => onToggle(!task.done)} />
-        <span className={`min-w-0 flex-1 wrap-anywhere ${task.done ? "text-slate-600 line-through dark:text-slate-400" : ""}`}>
+        <span className={`min-w-0 flex-1 wrap-anywhere ${task.done ? "text-slate-600 line-through dark:text-slate-300" : ""}`}>
           {task.title} {due && <span className={`chip whitespace-nowrap ${task.dueDate < today ? "chip-late" : ""}`}>{due}</span>}
         </span>
         {!task.done && (
@@ -350,7 +350,7 @@ function QuickAdd() {
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       if (e.key.toLowerCase() !== "n" || e.ctrlKey || e.metaKey || e.altKey) return;
-      if ((e.target as Element).closest?.("input, textarea, select, [role=dialog], [role=listbox], [role=combobox]")) return;
+      if ((e.target as Element).closest?.("input, textarea, select, dialog, [role=listbox], [role=combobox]")) return;
       e.preventDefault(); // or the letter itself lands in the field
       input.current?.focus();
     };

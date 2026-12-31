@@ -151,6 +151,7 @@ export function Scenery() {
       <svg viewBox="0 0 1440 900" preserveAspectRatio="xMidYMid slice" className="block size-full overflow-visible max-sm:-translate-x-10 max-sm:translate-y-[8lvh]">
         <Landscape id="scene" />
       </svg>
+      <div className="absolute inset-0 bg-(--veil)" />
     </div>
   );
 }
