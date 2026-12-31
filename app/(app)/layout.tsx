@@ -2,10 +2,10 @@ import { Nav } from "@/components/nav";
 import { SceneMood } from "@/components/scene-mood";
 import { HeaderThemeToggle } from "@/components/theme";
 import { Toaster } from "@/components/toast";
-import { requireAuth } from "@/lib/auth";
+import { requirePlanner } from "@/lib/auth";
 
 export default async function AppLayout({ children }: { children: React.ReactNode }) {
-  await requireAuth();
+  await requirePlanner();
   return (
     <>
       <SceneMood />

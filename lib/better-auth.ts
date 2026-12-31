@@ -2,31 +2,14 @@ import "server-only";
 import { betterAuth } from "better-auth";
 import { drizzleAdapter } from "better-auth/adapters/drizzle";
 import * as tables from "@/db/auth-schema";
+import type { AuthSettings } from "./auth-settings";
 
 /**
- * Google sign-in for the multi-user app. Not connected to any page or route yet: the PIN is still the way in.
+ * Google sign-in for the multi-user app. Pages and actions use it through requireUser() in lib/auth.ts.
  * It proves who someone is. What they may see is decided by the scoped queries and by row-level security.
  */
-export type AuthSettings = { baseURL: string; secret: string; googleClientId: string; googleClientSecret: string };
 
 const DAY = 60 * 60 * 24;
-
-/** Stops instead of starting with a missing or weak setting. Messages name the setting, never its value. */
-export function readAuthSettings(env: Record<string, string | undefined> = process.env): AuthSettings {
-  const read = (name: string) => {
-    const value = env[name]?.trim();
-    if (!value) throw new Error(`${name} is not set.`);
-    return value;
-  };
-  const url = URL.parse(read("BETTER_AUTH_URL"));
-  const local = url?.protocol === "http:" && ["localhost", "127.0.0.1"].includes(url.hostname);
-  if (!url || url.pathname !== "/" || (url.protocol !== "https:" && !local)) {
-    throw new Error("BETTER_AUTH_URL must be the site's https:// address, without a path.");
-  }
-  const secret = read("BETTER_AUTH_SECRET");
-  if (secret.length < 32) throw new Error("BETTER_AUTH_SECRET must have at least 32 characters (openssl rand -hex 32).");
-  return { baseURL: url.origin, secret, googleClientId: read("GOOGLE_CLIENT_ID"), googleClientSecret: read("GOOGLE_CLIENT_SECRET") };
-}
 
 /** Messages can quote addresses and database values, so only a code is logged: ours, PostgreSQL's, or the kind of error. */
 function logCode(error: unknown) {
@@ -65,6 +48,11 @@ export function createAuth(db: Parameters<typeof drizzleAdapter>[0], settings: A
       },
     },
     user: {
+      // Read with every session. `input: false`: a request can never set them.
+      additionalFields: {
+        role: { type: "string", required: false, input: false },
+        disabledAt: { type: "date", required: false, input: false },
+      },
       validateUserInfo: ({ user }) => (user.emailVerified === true ? undefined : { error: "sign_in_refused" }),
     },
     account: {
@@ -74,7 +62,8 @@ export function createAuth(db: Parameters<typeof drizzleAdapter>[0], settings: A
     },
     session: {
       expiresIn: 30 * DAY,
-      updateAge: DAY,
+      // A session lasts 30 days from signing in. Extending it would need a new cookie, which a page cannot set.
+      disableSessionRefresh: true,
       // Every check reads the database, so an ended session or disabled account stops at once.
       cookieCache: { enabled: false },
     },
@@ -112,8 +101,19 @@ const BASE = "/api/auth";
 const OPEN = new Set([`POST ${BASE}/sign-in/social`, `GET ${BASE}/callback/google`, `POST ${BASE}/sign-out`]);
 
 export async function handleAuthRequest(auth: Pick<Auth, "handler">, request: Request): Promise<Response> {
-  if (!OPEN.has(`${request.method} ${new URL(request.url).pathname}`)) return new Response(null, { status: 404 });
-  const response = await auth.handler(request);
+  const { pathname } = new URL(request.url);
+  if (!OPEN.has(`${request.method} ${pathname}`)) return new Response(null, { status: 404 });
+  let response: Response;
+  try {
+    response = await auth.handler(request);
+  } catch (error) {
+    logCode(error);
+    response = new Response(null, { status: 500 });
+  }
+  // People arrive at the callback with a full page load, so a failure must lead to a page and not to a bare error.
+  if (request.method === "GET" && (response.status < 300 || response.status >= 400)) {
+    response = new Response(null, { status: 302, headers: { Location: "/login?error=failed" } });
+  }
   response.headers.set("Cache-Control", "private, no-store");
   return response;
 }

@@ -1,13 +1,10 @@
 import { expect, test } from "@playwright/test";
+import { continueAs, person } from "./helpers";
 
 test("sign in", async ({ page }) => {
   await page.goto("/");
   await expect(page).toHaveURL(/login/);
-  await page.getByLabel("PIN or password").fill("wrong");
-  await page.getByRole("button", { name: "Unlock" }).click();
-  await expect(page.getByText("That PIN is not right.")).toBeVisible();
-  await page.getByLabel("PIN or password").fill("test-pin");
-  await page.getByRole("button", { name: "Unlock" }).click();
-  await expect(page.getByRole("heading", { level: 1 })).toContainText("Good");
+  await continueAs(page, person("friend"));
+  await expect(page.getByRole("heading", { level: 1 })).toContainText("Good", { timeout: 15_000 }); // the first visit also creates the planner tables
   await page.context().storageState({ path: "test-results/session.json" });
 });

@@ -1,7 +1,7 @@
 # Multi-user implementation plan
 
 Status on 2026-12-31: direction approved with revisions, which are included here. **Phase 0 is merged into `main` (pull request #6).
-Phase 1, steps 1 to 4 are done locally. Step 5 needs separate approval.** Nothing here has been applied to production.
+Phase 1, steps 1 to 5 are done locally. Step 6 needs separate approval.** Nothing here has been applied to production.
 
 ## Decisions
 
@@ -132,7 +132,7 @@ A mistake in one layer must not expose data, because the next one still holds.
 Each step needs approval. Until step 4, the current app keeps running on its own database.
 
 1. **Create** the Neon project, its label, the first migration and the roles. Check on the real server that the runtime roles cannot bypass RLS.
-2. **Set Vercel's Production settings:** the new runtime addresses, a new `AUTH_SECRET` and the Google sign-in keys. Remove `DATABASE_URL` and `APP_PASSWORD`. The new app uses new variable names, so it cannot start on the old database.
+2. **Set Vercel's Production settings:** the new runtime addresses, `BETTER_AUTH_URL`, a new `BETTER_AUTH_SECRET` and the Google sign-in keys. Remove `DATABASE_URL` and `APP_PASSWORD`. The new app uses new variable names, so it cannot start on the old database.
 3. **Create the owner invite** with a command into which the owner types their address.
 4. **Deploy.** The owner signs in, completes onboarding and uses the app for a few days.
 5. **Restore a backup** once, then open invitations when every acceptance criterion passes.
@@ -168,10 +168,10 @@ Each phase has its own branch and pull request, and stops for approval.
 Local databases only. Every step ends with all tests passing.
 
 1. **Check the pattern first.** Done locally on 2026-12-31: it holds. The proof of concept has since become `db/with-user.ts` and `tests/multi`. Neon itself still needs checking, with separate approval.
-2. **Install Better Auth.** Done on 2026-12-31: `better-auth` 1.7.32, pinned, no plugins. Configuration in `lib/better-auth.ts`, tables described in `db/auth-schema.ts`, neither used by the app yet. Sign-up stays closed until sign-in is connected in step 5.
+2. **Install Better Auth.** Done on 2026-12-31: `better-auth` 1.7.32, pinned, no plugins. Configuration in `lib/better-auth.ts`, tables described in `db/auth-schema.ts`, connected in step 5.
 3. **New schema.** Done on 2026-12-31, on empty local databases only: `db/planner-schema.ts`, `db/auth-schema.ts` and `drizzle-multi/`. It sits beside the current schema, so the app keeps working until step 6 switches the queries over. The old schema and `drizzle/` are removed then.
 4. **Roles and policies**, with a startup check of the runtime role. Done on 2026-12-31, on local databases only.
-5. **Google sign-in, sessions and `requireUser()`** replace the PIN on the multi-user branch. `main` keeps the PIN and stays deployable until launch.
+5. **Google sign-in, sessions and `requireUser()`** replace the PIN on the multi-user branch. Done on 2026-12-31 with a simulated Google. The planner is closed to everyone until step 6, because its data is not yet separated by user: `getDb()`, the planner layout and every action lead to a welcome page. `main` keeps the PIN and stays deployable until launch.
 6. **Scoped queries, one area at a time:** tasks and habits, points, goals, money, health, content, calendar and reviews, vision, settings. Isolation tests come with each.
 7. **Per-user name, theme, currency, time zone and year**, replacing the fixed ones.
 8. **Measure** page speed against P0, then review.

@@ -3,7 +3,8 @@ import { getTableColumns, sql } from "drizzle-orm";
 import { getAuthTables } from "better-auth/db";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import * as tables from "@/db/auth-schema";
-import { createAuth, handleAuthRequest, readAuthSettings, type Auth } from "@/lib/better-auth";
+import { readAuthSettings } from "@/lib/auth-settings";
+import { createAuth, handleAuthRequest, type Auth } from "@/lib/better-auth";
 import { admin, auth as db, empty, invite } from "./setup";
 
 const ORIGIN = "https://planner.example";
@@ -106,8 +107,9 @@ describe("Google sign-in", () => {
     const { cookie } = await signIn(open);
     await db.update(tables.users).set({ disabledAt: new Date() });
     expect(await sessionOf(open, cookie)).toBeNull();
-    const again = await signIn(open).catch(() => null);
-    expect(again?.cookie ?? "").not.toMatch(/session_token=[^;]/);
+    const again = await signIn(open);
+    expect(again.location).toMatch(/^\/login\?error=/);
+    expect(again.cookie).not.toMatch(/session_token=[^;]/);
     expect(await db.select().from(tables.sessions)).toEqual([]);
   });
   it("refuses an unverified address, also for an existing user", async () => {

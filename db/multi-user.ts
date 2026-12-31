@@ -1,11 +1,11 @@
-import { mkdirSync, readFileSync } from "node:fs";
+import { mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { sql } from "drizzle-orm";
 import type { PGlite, Transaction } from "@electric-sql/pglite";
 import { multiUserMigrations, openServer, type Database } from "./connect";
 import { appEnvironment, DatabaseSafetyError, parseTarget } from "./environment";
 
-/** Connections for the multi-user app. Nothing but the tests uses them until the app is switched over. */
+/** Connections for the multi-user app. Sign-in uses them now; the planner pages follow in step 6 of the plan. */
 export type RuntimeRole = "planner_app" | "planner_auth";
 export type Connections = {
   /** Planner tables. Shows nothing except inside withUser. */
@@ -46,12 +46,42 @@ function asRole(client: PGlite, role: string) {
   return { query, transaction: enter } as unknown as PGlite;
 }
 
+const running = (pid: number) => {
+  try {
+    return process.kill(pid, 0);
+  } catch (error) {
+    return (error as NodeJS.ErrnoException).code === "EPERM";
+  }
+};
+/** Two programs writing to one embedded database would damage it, so the second one is refused. */
+function lock(dir: string) {
+  const file = `${dir}.lock`;
+  try {
+    writeFileSync(file, String(process.pid), { flag: "wx" });
+  } catch {
+    const pid = Number(readFileSync(file, "utf8"));
+    if (pid !== process.pid && pid > 0 && running(pid)) {
+      throw new DatabaseSafetyError(`The local database is in use by another program. Stop "npm run dev" first. If nothing is running, delete ${file}.`);
+    }
+    writeFileSync(file, String(process.pid));
+  }
+  return () => rmSync(file, { force: true });
+}
+
+/** Where the embedded multi-user database lives. Never the folder of the single-user one. */
+export const embeddedDir = (testDir?: string) =>
+  !testDir ? path.join(process.cwd(), ".data", "multi-user", "pglite") : testDir === "memory://" ? testDir : `${testDir}-multi`;
+
 /** An embedded database with the same roles, tables and policies as a server. */
 export async function openEmbedded(dir: string) {
   const { PGlite } = await import("@electric-sql/pglite");
   const { drizzle } = await import("drizzle-orm/pglite");
   const { migrate } = await import("drizzle-orm/pglite/migrator");
-  if (dir !== "memory://") mkdirSync(path.dirname(dir), { recursive: true });
+  let unlock = () => {};
+  if (dir !== "memory://") {
+    mkdirSync(path.dirname(dir), { recursive: true });
+    unlock = lock(dir);
+  }
   const client = new PGlite(dir);
   await client.exec(rolesSql());
   const as = (role: string): Database => drizzle({ client: asRole(client, role) }) as unknown as Database;
@@ -64,7 +94,7 @@ export async function openEmbedded(dir: string) {
     }
   };
   await runMigrations();
-  return { as, admin: drizzle({ client }) as unknown as Database, migrate: runMigrations, close: () => client.close() };
+  return { as, admin: drizzle({ client }) as unknown as Database, migrate: runMigrations, close: () => client.close().finally(unlock) };
 }
 
 /** Opens one small pool per runtime role, or the embedded database when neither address is set. */
@@ -73,7 +103,7 @@ export async function connectMultiUser(env: Record<string, string | undefined> =
   if (env.VERCEL && testDir) throw new DatabaseSafetyError("PLANNER_TEST_DB is only for tests. Remove it from Vercel.");
   if (testDir || (!plannerUrl && !authUrl)) {
     if (env.VERCEL) throw new DatabaseSafetyError("PLANNER_DATABASE_URL and AUTH_DATABASE_URL are not set.");
-    const { as, close } = await openEmbedded(testDir || path.join(process.cwd(), ".data", "multi-user", "pglite"));
+    const { as, close } = await openEmbedded(embeddedDir(testDir));
     return { planner: as("planner_app"), auth: as("planner_auth"), close };
   }
   if (!plannerUrl || !authUrl) throw new DatabaseSafetyError("Set both PLANNER_DATABASE_URL and AUTH_DATABASE_URL, or neither.");

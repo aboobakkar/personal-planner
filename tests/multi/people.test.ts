@@ -1,6 +1,7 @@
 import { eq, sql } from "drizzle-orm";
 import { beforeEach, describe, expect, it } from "vitest";
 import { invites, rateLimits, sessions, users } from "@/db/auth-schema";
+import { addInvite } from "@/db/invites";
 import { addUser, admin, auth as db, code, empty, invite, rows, signUp } from "./setup";
 
 // Everything here runs as the restricted sign-in role, except where it says admin.
@@ -59,6 +60,17 @@ describe("invites", () => {
     await db.update(invites).set({ revokedAt: new Date() });
     await invite("a@example.com");
     expect(await code(invite("B@Example.com"))).toBe(CHECK);
+  });
+  it("can be made and renewed by hand, for the one owner too", async () => {
+    await expect(addInvite(admin, "nobody")).rejects.toThrow("not an email");
+    await addInvite(admin, " A@Example.com ", "owner");
+    await db.update(invites).set({ expiresAt: from(-hour) });
+    await addInvite(admin, "a@example.com", "owner");
+    await signUp("a@example.com");
+    expect(await db.select({ role: users.role }).from(users)).toEqual([{ role: "owner" }]);
+    await expect(addInvite(admin, "a@example.com")).rejects.toThrow("already has an account");
+    await expect(addInvite(admin, "b@example.com", "owner")).rejects.toThrow("already an owner");
+    expect(await code(addInvite(db, "b@example.com", "member"))).toBe("no error");
   });
   it("disappear with the account, so that no address is left behind", async () => {
     const id = await addUser("a@example.com");

@@ -1,6 +1,5 @@
 import { NextResponse, type NextRequest } from "next/server";
 import { THEME_SCRIPT } from "@/components/theme-script";
-import { SESSION_COOKIE, verifyToken } from "@/lib/session";
 
 const base64 = (bytes: ArrayBuffer | Uint8Array) => btoa(String.fromCharCode(...new Uint8Array(bytes)));
 const themeHash = crypto.subtle.digest("SHA-256", new TextEncoder().encode(THEME_SCRIPT)).then(base64);
@@ -23,9 +22,13 @@ async function contentSecurityPolicy() {
   ].join("; ");
 }
 
+/** Only sends visitors without a session cookie to the login page early. Whether a session is real is decided by requireUser(). */
+const SESSION_COOKIES = ["better-auth.session_token", "__Secure-better-auth.session_token"];
+
 export async function proxy(request: NextRequest) {
-  const open = request.nextUrl.pathname === "/login";
-  if (!open && !(await verifyToken(request.cookies.get(SESSION_COOKIE)?.value))) {
+  const { pathname } = request.nextUrl;
+  const open = pathname === "/login" || pathname.startsWith("/api/auth/");
+  if (!open && !SESSION_COOKIES.some((name) => request.cookies.has(name))) {
     return NextResponse.redirect(new URL("/login", request.url));
   }
   const policy = await contentSecurityPolicy();

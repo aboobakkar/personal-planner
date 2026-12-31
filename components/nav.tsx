@@ -4,7 +4,7 @@ import { BookOpen, CalendarDays, Flag, Grip, HeartPulse, Images, LogOut, Menu, M
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { useEffect, useRef, useState } from "react";
-import { logout } from "@/app/actions";
+import { logout } from "@/app/session-actions";
 
 const LINKS = [
   { href: "/", label: "Today", icon: Sun },
@@ -39,7 +39,7 @@ function LinkList({ onNavigate }: { onNavigate?: () => void }) {
       ))}
       <form action={logout}>
         <button className="flex min-h-11 w-full cursor-pointer items-center gap-3 rounded-xl px-3 text-sm font-medium text-slate-700 hover:bg-white/50 dark:text-slate-300 dark:hover:bg-white/10">
-          <LogOut className="size-5" /> Lock
+          <LogOut className="size-5" /> Sign out
         </button>
       </form>
     </nav>

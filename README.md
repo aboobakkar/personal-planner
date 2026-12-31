@@ -7,12 +7,42 @@ Next.js (App Router), TypeScript, Tailwind CSS, Drizzle ORM, PostgreSQL.
 
 ```bash
 npm install
-cp .env.example .env     # skip if .env already exists; set APP_PASSWORD and AUTH_SECRET
+cp .env.example .env     # skip if .env already exists; then see "Google sign-in"
 npm run dev              # http://localhost:3000
 ```
 
 With `DATABASE_URL` empty, the app uses an embedded Postgres in `.data/` and creates the tables and
 starter habits on first use.
+
+On this branch, sign-in uses Google and the planner itself is closed: everyone who signs in lands on a welcome page. Step 6 of
+`MULTI_USER_IMPLEMENTATION_PLAN.md` opens it, with each user's own data. `main` still has the single-user planner with its PIN.
+
+## Google sign-in
+
+In the [Google Cloud console](https://console.cloud.google.com/auth/overview), once:
+
+1. Create or choose a project, open **Google Auth Platform** and press **Get started**.
+2. App name: `Life Planner`. User support email: your own. Audience: **External** (not Personal, which allows only you and cannot be
+   changed later). Contact information: your own address.
+3. Add no scopes. The app asks only for name, email address and profile, so people need not be on Google's test user list.
+4. **Clients → Create client → Web application**, name `Planner local`, no JavaScript origins, one **Authorized redirect URI**:
+   `http://localhost:3000/api/auth/callback/google`
+5. Copy the client ID and secret straight away. Google does not show the secret again.
+
+For the live site, make a second client with `https://<your domain>/api/auth/callback/google`, so that the two never share a secret.
+Preview deployments cannot sign in, because Google accepts only exact addresses.
+
+| Variable | Value |
+| --- | --- |
+| `BETTER_AUTH_URL` | `http://localhost:3000` locally, the `https://` address of the live site there. No path. |
+| `BETTER_AUTH_SECRET` | `openssl rand -hex 32`, a different one for each environment |
+| `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET` | from step 5 |
+
+Then invite yourself while `npm run dev` is stopped, start it, and open <http://localhost:3000> (not `127.0.0.1`):
+
+```bash
+npm run invite -- --owner   # the one owner; without --owner it invites a member
+```
 
 ## Databases
 
@@ -87,8 +117,8 @@ The browser tests cover saving, security headers, accessibility (axe, both theme
 2. Push this folder to a GitHub repository and import it in Vercel (or run `npx vercel`).
 3. Add environment variables in Vercel:
    - `DATABASE_URL` (pooled), for **Production only**
-   - `APP_PASSWORD` (use a long one: the site is on the public internet)
-   - `AUTH_SECRET` (`openssl rand -hex 32`)
+   - `PLANNER_DATABASE_URL` and `AUTH_DATABASE_URL` (pooled, one for each database role), for **Production only**
+   - the four variables in "Google sign-in"
    - optional: `APP_TIMEZONE`, `APP_CURRENCY`, `APP_NAME_GREETING`
 4. Set the Vercel function region next to the database (Singapore, `sin1`, for this Neon project).
 5. Keep "Automatically expose System Environment Variables" on. Without it, the build stops, because it cannot tell production from preview.
@@ -107,9 +137,8 @@ The app needs a connection; offline it shows a short notice and stores no planne
 
 ## How things work
 
-- **Login:** the PIN sets a signed HTTP-only cookie for 30 days. Changing `APP_PASSWORD` signs out every
-  device. Five wrong tries per address are allowed every 15 minutes, and 30 overall for devices that have never signed in. A device
-  that has signed in before is exempt from the overall limit, so strangers cannot lock you out.
+- **Login:** Google proves who someone is, and only invited, verified addresses get an account. A session lasts 30 days and is checked
+  in the database on every request, so signing out or disabling an account works at once. Every page and action calls `requireUser()`.
 - **Points:** task 10, priority 20, habit 5, goal sub-task 5, monthly review 50. A level is 100 points. The streak counts
   consecutive days on which you earned points. Undoing a tick takes its points back; deleting a finished task keeps them.
 - **Priority:** one open priority at a time. The card shows it, or the one finished today if none is open. Setting a new one turns

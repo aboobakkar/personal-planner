@@ -3,20 +3,17 @@
 import { and, eq, sql } from "drizzle-orm";
 import type { PgColumn, PgTable } from "drizzle-orm/pg-core";
 import { refresh } from "next/cache";
-import { cookies, headers } from "next/headers";
-import { redirect } from "next/navigation";
 import { getDb } from "@/db";
 import type { Database } from "@/db/connect";
 import { getOptions } from "@/db/options";
 import * as schema from "@/db/schema";
-import { requireAuth } from "@/lib/auth";
+import { requirePlanner } from "@/lib/auth";
 import { getToday } from "@/lib/config";
 import { addDays, isDate } from "@/lib/dates";
 import { POINTS } from "@/lib/game";
 import { isOptionGroup, OPTION_GROUPS } from "@/lib/options";
 import { parseField } from "@/lib/parse";
 import { RESOURCES, type Field, type ResourceName } from "@/lib/resources";
-import { createToken, DEVICE_COOKIE, DEVICE_MAX_AGE, safeEqual, SESSION_COOKIE, SESSION_MAX_AGE, verifyToken } from "@/lib/session";
 
 export type ActionResult = { error?: string };
 
@@ -27,56 +24,6 @@ function cleanId(id: unknown): number {
 
 function cleanText(value: unknown, max = 200): string {
   return typeof value === "string" ? value.trim().slice(0, max) : "";
-}
-
-/* ---------- Auth ---------- */
-
-async function countAttempt(key: string): Promise<number> {
-  const db = await getDb();
-  const [row] = await db
-    .insert(schema.settings)
-    .values({ key, value: "1" })
-    .onConflictDoUpdate({ target: schema.settings.key, set: { value: sql`(${schema.settings.value}::int + 1)::text` } })
-    .returning();
-  return Number(row.value);
-}
-
-const digest = async (value: string) =>
-  Buffer.from(await crypto.subtle.digest("SHA-256", new TextEncoder().encode(value))).toString("hex");
-
-export async function login(_previous: ActionResult, formData: FormData): Promise<ActionResult> {
-  const password = process.env.APP_PASSWORD;
-  if (!password || (process.env.AUTH_SECRET?.length ?? 0) < 16) {
-    return { error: "Set APP_PASSWORD and AUTH_SECRET (16+ characters) in your environment first." };
-  }
-
-  // At most 5 tries per address, and 30 in total, every 15 minutes. A device that has signed in before is
-  // not held to the total, so a stranger's guesses cannot lock the owner out.
-  const head = await headers();
-  const jar = await cookies();
-  const db = await getDb();
-  const ip = head.get("x-forwarded-for")?.split(",")[0].trim() || "local";
-  const window = Math.floor(Date.now() / (15 * 60_000));
-  const ipKey = `login:${window}:${ip.slice(0, 64)}`;
-  await db.delete(schema.settings).where(sql`${schema.settings.key} like 'login:%' and ${schema.settings.key} not like ${`login:${window}:%`}`);
-  const known = await verifyToken(jar.get(DEVICE_COOKIE)?.value, "device");
-  if ((await countAttempt(ipKey)) > 5 || (!known && (await countAttempt(`login:${window}:all`)) > 30)) {
-    return { error: "Too many attempts. Try again in 15 minutes." };
-  }
-
-  const given = String(formData.get("password") ?? "");
-  if (!safeEqual(await digest(given), await digest(password))) return { error: "That PIN is not right." };
-
-  await db.delete(schema.settings).where(eq(schema.settings.key, ipKey));
-  const options = { httpOnly: true, sameSite: "lax", secure: head.get("x-forwarded-proto")?.startsWith("https") ?? false, path: "/" } as const;
-  jar.set(SESSION_COOKIE, await createToken(), { ...options, maxAge: SESSION_MAX_AGE });
-  jar.set(DEVICE_COOKIE, await createToken("device"), { ...options, maxAge: DEVICE_MAX_AGE });
-  redirect("/");
-}
-
-export async function logout() {
-  (await cookies()).delete(SESSION_COOKIE);
-  redirect("/login");
 }
 
 /* ---------- Generic records (journal, goals, money, …) ---------- */
@@ -105,7 +52,7 @@ function resourceFor(name: unknown) {
 }
 
 export async function saveRecord(resource: ResourceName, id: number | null, formData: FormData): Promise<ActionResult> {
-  await requireAuth();
+  await requirePlanner();
   const { key, table, fields } = resourceFor(resource);
 
   const db = await getDb();
@@ -154,7 +101,7 @@ export async function saveRecord(resource: ResourceName, id: number | null, form
 }
 
 export async function deleteRecord(resource: ResourceName, id: number) {
-  await requireAuth();
+  await requirePlanner();
   const { table } = resourceFor(resource);
   const db = await getDb();
   await db.delete(table).where(eq(table.id, cleanId(id)));
@@ -171,7 +118,7 @@ const openPriority = and(eq(schema.tasks.isPriority, true), eq(schema.tasks.done
 const lockPriority = (tx: Tx) => tx.execute(sql`select pg_advisory_xact_lock(2027001)`);
 
 export async function addTask(title: string, when: "today" | "tomorrow", priority = false) {
-  await requireAuth();
+  await requirePlanner();
   const name = cleanText(title);
   if (!name) return;
   const db = await getDb();
@@ -190,7 +137,7 @@ export async function addTask(title: string, when: "today" | "tomorrow", priorit
 
 /** Asking for the state a task is already in changes nothing, so repeated requests are harmless. */
 export async function toggleTask(id: number, done: boolean) {
-  await requireAuth();
+  await requirePlanner();
   const taskId = cleanId(id);
   const db = await getDb();
   const today = await getToday();
@@ -219,7 +166,7 @@ export async function toggleTask(id: number, done: boolean) {
 }
 
 export async function renameTask(id: number, title: string) {
-  await requireAuth();
+  await requirePlanner();
   const name = cleanText(title);
   if (!name) return;
   const db = await getDb();
@@ -229,7 +176,7 @@ export async function renameTask(id: number, title: string) {
 
 /** Reschedules an open task. */
 export async function moveTask(id: number, date: string) {
-  await requireAuth();
+  await requirePlanner();
   if (!isDate(date) || date < (await getToday())) throw new Error("Tasks can only move to today or later");
   const db = await getDb();
   await db.update(schema.tasks).set({ dueDate: date }).where(and(eq(schema.tasks.id, cleanId(id)), eq(schema.tasks.done, false)));
@@ -240,7 +187,7 @@ type DeletedTask = Pick<typeof schema.tasks.$inferSelect, "id" | "title" | "dueD
 
 /** Points already earned are kept. Returns the task so that the deletion can be undone. */
 export async function deleteTask(id: number): Promise<DeletedTask | undefined> {
-  await requireAuth();
+  await requirePlanner();
   const db = await getDb();
   const { id: key, title, dueDate, isPriority, done, doneDate } = schema.tasks;
   const [task] = await db.delete(schema.tasks).where(eq(key, cleanId(id))).returning({ id: key, title, dueDate, isPriority, done, doneDate });
@@ -250,7 +197,7 @@ export async function deleteTask(id: number): Promise<DeletedTask | undefined> {
 
 /** Undoes `deleteTask`. The task keeps its id, because its points are filed under it. */
 export async function restoreTask(task: DeletedTask) {
-  await requireAuth();
+  await requirePlanner();
   const id = cleanId(task.id);
   const title = cleanText(task.title);
   const done = task.done === true;
@@ -272,7 +219,7 @@ export async function restoreTask(task: DeletedTask) {
 
 /** `date` is the day the page was showing: a tick just after midnight still counts for the day it was made on. */
 export async function toggleHabit(id: number, done: boolean, date: string) {
-  await requireAuth();
+  await requirePlanner();
   const habitId = cleanId(id);
   const today = await getToday();
   if (date !== today && date !== addDays(today, -1)) throw new Error("Habits can only be changed for today or yesterday");
@@ -293,7 +240,7 @@ export async function toggleHabit(id: number, done: boolean, date: string) {
 }
 
 export async function saveHabit(id: number | null, name: string) {
-  await requireAuth();
+  await requirePlanner();
   const value = cleanText(name, 80);
   if (!value) return;
   const db = await getDb();
@@ -303,7 +250,7 @@ export async function saveHabit(id: number | null, name: string) {
 }
 
 export async function deleteHabit(id: number) {
-  await requireAuth();
+  await requirePlanner();
   const db = await getDb();
   await db.delete(schema.habits).where(eq(schema.habits.id, cleanId(id)));
   refresh();
@@ -313,14 +260,14 @@ export async function deleteHabit(id: number) {
 
 /** Checks off a goal that has no sub-tasks. With sub-tasks, progress comes from them instead. */
 export async function setGoalDone(id: number, done: boolean) {
-  await requireAuth();
+  await requirePlanner();
   const db = await getDb();
   await db.update(schema.goals).set({ progress: done === true ? 100 : 0 }).where(eq(schema.goals.id, cleanId(id)));
   refresh();
 }
 
 export async function addSubtask(goalId: number, title: string) {
-  await requireAuth();
+  await requirePlanner();
   const parent = cleanId(goalId);
   const name = cleanText(title);
   if (!name) return;
@@ -334,7 +281,7 @@ export async function addSubtask(goalId: number, title: string) {
 }
 
 export async function toggleSubtask(id: number, done: boolean) {
-  await requireAuth();
+  await requirePlanner();
   const subtaskId = cleanId(id);
   const db = await getDb();
   const date = await getToday();
@@ -356,7 +303,7 @@ export async function toggleSubtask(id: number, done: boolean) {
 }
 
 export async function renameSubtask(id: number, title: string) {
-  await requireAuth();
+  await requirePlanner();
   const name = cleanText(title);
   if (!name) return;
   const db = await getDb();
@@ -366,7 +313,7 @@ export async function renameSubtask(id: number, title: string) {
 
 /** Points already earned are kept, as with tasks. */
 export async function deleteSubtask(id: number) {
-  await requireAuth();
+  await requirePlanner();
   const db = await getDb();
   await db.delete(schema.goalSubtasks).where(eq(schema.goalSubtasks.id, cleanId(id)));
   refresh();
@@ -378,7 +325,7 @@ const sameLabel = (group: string, label: string) =>
   and(eq(schema.plannerOptions.groupKey, group), sql`lower(${schema.plannerOptions.label}) = lower(${label})`);
 
 export async function addOption(group: string, label: string): Promise<ActionResult> {
-  await requireAuth();
+  await requirePlanner();
   if (!isOptionGroup(group)) throw new Error("Unknown list");
   const name = cleanText(label, 40);
   if (!name) return { error: "Type a name first." };
@@ -396,7 +343,7 @@ export async function addOption(group: string, label: string): Promise<ActionRes
 
 /** Records already saved keep the old text. */
 export async function renameOption(id: number, label: string): Promise<ActionResult> {
-  await requireAuth();
+  await requirePlanner();
   const name = cleanText(label, 40);
   if (!name) return { error: "Type a name first." };
   const db = await getDb();
@@ -414,7 +361,7 @@ export async function renameOption(id: number, label: string): Promise<ActionRes
 
 /** Soft delete: records already saved keep the text. */
 export async function deleteOption(id: number): Promise<ActionResult> {
-  await requireAuth();
+  await requirePlanner();
   const db = await getDb();
   const [option] = await db.select().from(schema.plannerOptions).where(eq(schema.plannerOptions.id, cleanId(id)));
   if (!option || !isOptionGroup(option.groupKey)) return {};
@@ -430,7 +377,7 @@ export async function deleteOption(id: number): Promise<ActionResult> {
 
 /** An empty name goes back to the one from the environment. */
 export async function setName(name: string) {
-  await requireAuth();
+  await requirePlanner();
   const value = cleanText(name, 40);
   const db = await getDb();
   if (!value) await db.delete(schema.settings).where(eq(schema.settings.key, "name"));
@@ -441,7 +388,7 @@ export async function setName(name: string) {
 /* ---------- Yearly word ---------- */
 
 export async function setWord(word: string) {
-  await requireAuth();
+  await requirePlanner();
   const value = cleanText(word, 30);
   if (!value) return;
   const db = await getDb();
