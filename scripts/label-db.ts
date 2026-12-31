@@ -1,8 +1,8 @@
 /** Labels a database with the environment it belongs to: `npm run db:label -- development` (or preview, or production). */
 import { loadEnvConfig } from "@next/env";
 import { connect } from "../db/connect";
-import { DatabaseSafetyError, isEnvironment, parseTarget, readLabel, writeLabel } from "../db/environment";
-import { productionUrl } from "./production";
+import { DatabaseSafetyError, isEnvironment, parseTarget, readBranch, readLabel, writeLabel } from "../db/environment";
+import { checkBranch, productionUrl } from "./production";
 import { confirmTyped, fail } from "./prompt";
 
 async function main() {
@@ -14,8 +14,9 @@ async function main() {
   const target = parseTarget(url);
   const { db, close } = await connect(url, { environment, skipLabel: true });
   try {
+    const branch = production ? await checkBranch(db, target.host) : await readBranch(db);
     const current = await readLabel(db);
-    console.log(`Host      ${target.host}\nDatabase  ${target.database}\nLabel     ${current ?? "none"} -> ${environment}`);
+    console.log(`Host      ${target.host}\nBranch    ${branch ?? "not a Neon server"}\nDatabase  ${target.database}\nLabel     ${current ?? "none"} -> ${environment}`);
     if (current === environment) return console.log("Already labelled.");
     await confirmTyped(production ? "This is the PRODUCTION database." : "Make sure this is NOT the production database.", `${environment} ${target.host}`);
     await writeLabel(db, target.database, environment);

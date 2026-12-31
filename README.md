@@ -20,7 +20,15 @@ Local runs, tests and previews are kept away from production by two checks. Both
 
 1. **Address:** outside the live app, a hosted database is refused unless its host is in `NON_PRODUCTION_DB_HOSTS`. It is also
    refused when `NEON_BRANCH` says production, or when the pooled and direct addresses lead to different databases.
-2. **Label:** the database itself says what it is for. One without a label counts as production.
+2. **Label:** the database itself says what it is for. One without a label counts as production. On Neon, a label also names its
+   branch, so a label copied into a new branch does not count.
+
+| Environment | Database | If the setting is missing or wrong |
+| --- | --- | --- |
+| Local development | embedded in `.data/`, or a labelled development database | embedded is used, or the start is refused |
+| Automated tests | `PLANNER_TEST_DB` only: in memory or `.data/e2e` | never falls back to another database; refused on Vercel |
+| Vercel Preview | none, or a separate one labelled `preview` | the build stops |
+| Production | `DATABASE_URL` set for Production only | the build stops and the previous version stays live |
 
 Only a production deployment on Vercel counts as the live app; `next start` on a laptop does not.
 
@@ -29,10 +37,10 @@ Only a production deployment on Vercel counts as the live app; `next start` on a
 | `npm run db:check` | Checks the settings without connecting. Also runs before `npm run dev` and every Vercel build. |
 | `npm run db:setup` | Creates or updates tables in a development database. Refuses production. |
 | `npm run db:label -- development` | Labels a database (`development`, `preview` or `production`) after you type its name. |
-| `npm run db:migrate:production` | Lists pending production migrations. With `-- --apply`, runs them after you type a confirmation. |
+| `npm run db:verify-backup -- file.dump` | Restores a dump into an empty local database and records that it worked. |
+| `npm run db:migrate:production` | Lists pending production migrations. With `-- --apply --backup file.dump`, runs them after you type a confirmation. |
 
 To use a Neon development branch, set both addresses and `NON_PRODUCTION_DB_HOSTS` in `.env`, then run `db:label` and `db:setup`.
-A new Neon branch may copy the "production" label from its parent. It is then refused until you label it again.
 `neon env pull` can write production addresses into `.env`; the checks refuse them. With the embedded database, stop the dev
 server before running `db:setup`.
 
@@ -42,11 +50,22 @@ Builds never change a database. Deploy only code that works with both the old an
 
 ```bash
 read -rs PRODUCTION_MIGRATION_URL && export PRODUCTION_MIGRATION_URL   # paste the direct address; it is not shown
+export PRODUCTION_NEON_BRANCH_ID=br-...    # the production branch id from the Neon Console
 npm run db:label -- production             # once per database
 npm run db:migrate:production              # shows what is pending
-npm run db:migrate:production -- --apply   # after a backup that you have restored once
+
+mkdir -p backups && pg_dump --format=custom --file=backups/before.dump "$PRODUCTION_MIGRATION_URL"
+createdb -h localhost -U postgres restore_check      # an empty database on this computer
+RESTORE_CHECK_URL=postgres://postgres:...@localhost/restore_check npm run db:verify-backup -- backups/before.dump
+
+npm run db:migrate:production -- --apply --backup backups/before.dump
 unset PRODUCTION_MIGRATION_URL
 ```
+
+The command checks the branch, the label, that the role owns the tables, the migration history, and that the backup is less than 24
+hours old and was restored successfully. Pending migrations run in one transaction: all succeed or none do. A dump and its local copy
+hold private data: encrypt the dump before storing it elsewhere, and drop the local copy. `backups/` is ignored by Git.
+`pg_dump` must be at least as new as the server.
 
 Do not store that address in a file or in Vercel.
 

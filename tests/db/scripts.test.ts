@@ -25,6 +25,8 @@ it("the build check stops previews with an unknown database and unclear environm
   expect(run("check-db", ["--vercel"], { ...vercel, VERCEL_ENV: "preview" })).toMatchObject({ ok: false, output: expect.stringContaining("not listed") });
   expect(run("check-db", ["--vercel"], { DATABASE_URL: HOSTED })).toMatchObject({ ok: false, output: expect.stringContaining("System Environment Variables") });
   expect(run("check-db", ["--vercel"], { ...vercel, VERCEL_ENV: "production" })).toMatchObject({ ok: true });
+  expect(run("check-db", ["--vercel"], { VERCEL: "1", VERCEL_ENV: "production" })).toMatchObject({ ok: false, output: expect.stringContaining("not set for Production") });
+  expect(run("check-db", ["--vercel"], { ...vercel, VERCEL_ENV: "production", PLANNER_TEST_DB: "x" })).toMatchObject({ ok: false, output: expect.stringContaining("only for tests") });
   expect(run("check-db", [], {})).toMatchObject({ ok: true, output: expect.stringContaining("embedded") });
 }, 30_000);
 
@@ -33,4 +35,9 @@ it("production commands ignore the ordinary settings and builds", () => {
     expect(run(script, [...args], { DATABASE_URL: HOSTED })).toMatchObject({ ok: false, output: expect.stringContaining("PRODUCTION_MIGRATION_URL") });
     expect(run(script, [...args], { PRODUCTION_MIGRATION_URL: HOSTED, CI: "1" })).toMatchObject({ ok: false, output: expect.stringContaining("never run in a build") });
   }
+}, 30_000);
+
+it("a backup is only ever restored onto this computer", () => {
+  expect(run("verify-backup", ["x.dump"], {})).toMatchObject({ ok: false, output: expect.stringContaining("RESTORE_CHECK_URL") });
+  expect(run("verify-backup", ["x.dump"], { RESTORE_CHECK_URL: HOSTED })).toMatchObject({ ok: false, output: expect.stringContaining("on this computer") });
 }, 30_000);

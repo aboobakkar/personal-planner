@@ -1,7 +1,7 @@
 import { mkdirSync } from "node:fs";
 import path from "node:path";
 import type { PgDatabase, PgQueryResultHKT } from "drizzle-orm/pg-core";
-import { appEnvironment, checkAddress, checkLabel, type Environment } from "./environment";
+import { appEnvironment, checkAddress, checkLabel, DatabaseSafetyError, type Environment } from "./environment";
 import * as schema from "./schema";
 
 export type Database = PgDatabase<PgQueryResultHKT, typeof schema>;
@@ -42,6 +42,7 @@ type Options = {
  * Without one: an embedded Postgres (PGlite) stored in .data/, migrated and seeded automatically.
  */
 export async function connect(url = process.env.DATABASE_URL, { environment = appEnvironment(), skipLabel = false }: Options = {}): Promise<Connection> {
+  if (testDir() && process.env.VERCEL) throw new DatabaseSafetyError("PLANNER_TEST_DB is only for tests. Remove it from Vercel.");
   if (url && !testDir()) {
     checkAddress(url, environment);
     const { Pool } = await import("pg");

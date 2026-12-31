@@ -15,6 +15,7 @@
     "db:check": "tsx scripts/check-db.ts",
     "db:setup": "tsx scripts/setup-db.ts",
     "db:label": "tsx scripts/label-db.ts",
+    "db:verify-backup": "tsx scripts/verify-backup.ts",
     "db:migrate:production": "tsx scripts/migrate-production.ts",
     "icons": "node scripts/make-icons.mjs"
   },

@@ -16,6 +16,8 @@ function main() {
   }
   const environment = onVercel ? appEnvironment({ ...env, NODE_ENV: "production" }) : "development";
   if (env.PLANNER_TEST_DB && !onVercel) return console.log("Database: throwaway (PLANNER_TEST_DB).");
+  if (onVercel && env.PLANNER_TEST_DB) throw new DatabaseSafetyError("PLANNER_TEST_DB is only for tests. Remove it from Vercel.");
+  if (environment === "production" && !env.DATABASE_URL) throw new DatabaseSafetyError("DATABASE_URL is not set for Production in Vercel.");
   if (!env.DATABASE_URL) return console.log(onVercel ? "Database: none set for this environment." : "Database: embedded (.data/pglite).");
   checkPair(env);
   checkAddress(env.DATABASE_URL, environment);

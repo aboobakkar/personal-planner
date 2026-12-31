@@ -104,12 +104,24 @@ async function readComment(db: Queryable) {
   return result.rows[0]?.label ?? "";
 }
 
-/** The label is a comment on the database: no table needed, and a dump restored elsewhere does not carry it along. */
+const BRANCH_ID = /^[\w-]+$/;
+
+/** Neon servers report which branch they run on; other servers give nothing. */
+export async function readBranch(db: Queryable): Promise<string | undefined> {
+  const result = (await db.execute(sql`select current_setting('neon.branch_id', true) as branch`)) as { rows: { branch: string | null }[] };
+  return result.rows[0]?.branch || undefined;
+}
+
+/**
+ * The label is a comment on the database, so it needs no table. On Neon it also names the branch it was written for:
+ * a new branch may be a copy that includes the comment, and a copied label must not count.
+ */
 export async function readLabel(db: Queryable): Promise<Environment | undefined> {
   const comment = await readComment(db);
-  const label = comment.startsWith(PREFIX) ? comment.slice(PREFIX.length) : undefined;
-  if (label !== undefined && !isEnvironment(label)) throw new DatabaseSafetyError(`Unknown environment label "${label}" on this database.`);
-  return label;
+  if (!comment.startsWith(PREFIX)) return undefined;
+  const [label, branch] = comment.slice(PREFIX.length).split(" branch=");
+  if (!isEnvironment(label)) throw new DatabaseSafetyError(`Unknown environment label "${label}" on this database.`);
+  return branch === (await readBranch(db)) ? label : undefined;
 }
 
 export async function writeLabel(db: Queryable, database: string, environment: Environment) {
@@ -117,7 +129,10 @@ export async function writeLabel(db: Queryable, database: string, environment: E
   if (comment && !comment.startsWith(PREFIX) && comment !== DEFAULT_COMMENT) {
     throw new DatabaseSafetyError("This database already has a comment that is not an environment label. Remove it first if it is not needed.");
   }
-  await db.execute(sql`comment on database ${sql.identifier(database)} is ${sql.raw(`'${PREFIX}${environment}'`)}`);
+  const branch = await readBranch(db);
+  if (branch && !BRANCH_ID.test(branch)) throw new DatabaseSafetyError("This server reports a branch id in an unexpected form.");
+  const label = `${PREFIX}${environment}${branch ? ` branch=${branch}` : ""}`;
+  await db.execute(sql`comment on database ${sql.identifier(database)} is ${sql.raw(`'${label}'`)}`);
 }
 
 /** Second check: does the database agree that it belongs to this environment? */

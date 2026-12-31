@@ -37,3 +37,15 @@ it("leaves someone else's comment alone and distrusts unknown labels", async () 
   await comment("planner-environment=dev");
   await expect(checkLabel(db, "production")).rejects.toThrow("Unknown");
 });
+
+it("does not trust a label copied from another Neon branch", async () => {
+  await db.transaction(async (tx) => {
+    const branch = (id: string) => tx.execute(sql`select set_config('neon.branch_id', ${id}, true)`);
+    await branch("br-live-1");
+    await writeLabel(tx, name, "development");
+    expect(await readLabel(tx)).toBe("development");
+    await branch("br-copy-2");
+    expect(await readLabel(tx)).toBeUndefined();
+    await expect(checkLabel(tx, "development")).rejects.toThrow("treated as production");
+  });
+});
