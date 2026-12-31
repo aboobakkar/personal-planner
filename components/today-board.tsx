@@ -6,6 +6,7 @@ import { useOptimistic, useState, useTransition } from "react";
 import { addTask, deleteHabit, deleteTask, renameTask, saveHabit, setWord, toggleHabit, toggleTask } from "@/app/actions";
 import { addDays, formatDate } from "@/lib/dates";
 import { level, POINTS, streak } from "@/lib/game";
+import { pickPriority } from "@/lib/tasks";
 import { CheckButton, InlineEdit } from "./controls";
 import { TrailHiker } from "./scenery";
 import { ThemeToggle } from "./theme";
@@ -52,12 +53,12 @@ export function TodayBoard(props: Props) {
   const toggle = (change: Change) =>
     start(async () => {
       apply(change);
-      await (change.type === "task" ? toggleTask : toggleHabit)(change.id, change.done);
+      await (change.type === "task" ? toggleTask(change.id, change.done) : toggleHabit(change.id, change.done, props.today));
     });
 
   const todays = state.tasks.filter((t) => t.dueDate <= props.today);
   const tomorrows = state.tasks.filter((t) => t.dueDate > props.today);
-  const priority = todays.find((t) => t.isPriority);
+  const priority = pickPriority(todays);
   const total = todays.length + state.habits.length;
   const done = todays.filter((t) => t.done).length + state.habits.filter((h) => h.done).length;
 

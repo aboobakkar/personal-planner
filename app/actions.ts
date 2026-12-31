@@ -6,6 +6,7 @@ import { revalidatePath } from "next/cache";
 import { cookies, headers } from "next/headers";
 import { redirect } from "next/navigation";
 import { getDb } from "@/db";
+import type { Database } from "@/db/connect";
 import { getOptions } from "@/db/options";
 import * as schema from "@/db/schema";
 import { requireAuth } from "@/lib/auth";
@@ -126,30 +127,29 @@ export async function saveRecord(resource: ResourceName, id: number | null, form
   } catch (error) {
     return { error: (error as Error).message };
   }
+  const today = await getToday();
   try {
-    if (id !== null) {
-      await db.update(table).set(values).where(eq(table.id, cleanId(id)));
-    } else {
+    await db.transaction(async (tx) => {
       const unique = UNIQUE[key];
-      const insert = db.insert(table).values(values);
-      if (unique) {
+      if (id !== null) {
+        await tx.update(table).set(values).where(eq(table.id, cleanId(id)));
+      } else if (unique) {
         const filled = Object.fromEntries(Object.entries(values).filter(([, v]) => v !== "" && v !== null));
         const target = (table as unknown as Record<string, PgColumn>)[unique];
-        await insert.onConflictDoUpdate({ target, set: filled });
+        await tx.insert(table).values(values).onConflictDoUpdate({ target, set: filled });
       } else {
-        await insert;
+        await tx.insert(table).values(values);
       }
-    }
+      if (key === "reviews" && ["wins", "challenges", "lessons", "letGo", "nextFocus"].some((f) => values[f])) {
+        await tx
+          .insert(schema.pointEvents)
+          .values({ source: `review:${values.month}`, points: POINTS.review, date: today })
+          .onConflictDoNothing();
+      }
+    });
   } catch (error) {
     console.error(error);
     return { error: UNIQUE[key] ? `Could not save. Is there already a ${RESOURCES[key].noun} for that ${UNIQUE[key]}?` : "Could not save." };
-  }
-
-  if (key === "reviews" && ["wins", "challenges", "lessons", "letGo", "nextFocus"].some((f) => values[f])) {
-    await db
-      .insert(schema.pointEvents)
-      .values({ source: `review:${values.month}`, points: POINTS.review, date: await getToday() })
-      .onConflictDoNothing();
   }
   refresh();
   return {};
@@ -165,6 +165,13 @@ export async function deleteRecord(resource: ResourceName, id: number) {
 
 /* ---------- Tasks ---------- */
 
+type Tx = Parameters<Parameters<Database["transaction"]>[0]>[0];
+
+const openPriority = and(eq(schema.tasks.isPriority, true), eq(schema.tasks.done, false));
+
+/** Held until the transaction ends, so two requests cannot both decide which task is the priority. */
+const lockPriority = (tx: Tx) => tx.execute(sql`select pg_advisory_xact_lock(2027001)`);
+
 export async function addTask(title: string, when: "today" | "tomorrow", priority = false) {
   await requireAuth();
   const name = cleanText(title);
@@ -175,32 +182,41 @@ export async function addTask(title: string, when: "today" | "tomorrow", priorit
   await db.transaction(async (tx) => {
     if (priority) {
       // Only one open priority at a time; the old one stays as a normal task.
-      await tx.update(schema.tasks).set({ isPriority: false }).where(and(eq(schema.tasks.isPriority, true), eq(schema.tasks.done, false)));
+      await lockPriority(tx);
+      await tx.update(schema.tasks).set({ isPriority: false }).where(openPriority);
     }
     await tx.insert(schema.tasks).values({ title: name, dueDate, isPriority: priority });
   });
   refresh();
 }
 
+/** Asking for the state a task is already in changes nothing, so repeated requests are harmless. */
 export async function toggleTask(id: number, done: boolean) {
   await requireAuth();
+  const taskId = cleanId(id);
   const db = await getDb();
   const today = await getToday();
-  const [task] = await db
-    .update(schema.tasks)
-    .set({ done: done === true, doneDate: done === true ? today : null })
-    .where(eq(schema.tasks.id, cleanId(id)))
-    .returning();
-  if (!task) return;
-  const source = `task:${task.id}`;
-  if (task.done) {
-    await db
-      .insert(schema.pointEvents)
-      .values({ source, points: task.isPriority ? POINTS.priority : POINTS.task, date: today })
-      .onConflictDoNothing();
-  } else {
-    await db.delete(schema.pointEvents).where(eq(schema.pointEvents.source, source));
-  }
+  const source = `task:${taskId}`;
+  await db.transaction(async (tx) => {
+    await lockPriority(tx);
+    const [task] = await tx.select().from(schema.tasks).where(eq(schema.tasks.id, taskId)).for("update");
+    if (!task || task.done === (done === true)) return;
+    if (done === true) {
+      await tx.update(schema.tasks).set({ done: true, doneDate: today }).where(eq(schema.tasks.id, taskId));
+      await tx
+        .insert(schema.pointEvents)
+        .values({ source, points: task.isPriority ? POINTS.priority : POINTS.task, date: today })
+        .onConflictDoNothing();
+    } else {
+      // A reopened priority steps back to a normal task if another one has taken its place.
+      const [other] = task.isPriority ? await tx.select({ id: schema.tasks.id }).from(schema.tasks).where(openPriority).limit(1) : [];
+      await tx
+        .update(schema.tasks)
+        .set({ done: false, doneDate: null, isPriority: task.isPriority && !other })
+        .where(eq(schema.tasks.id, taskId));
+      await tx.delete(schema.pointEvents).where(eq(schema.pointEvents.source, source));
+    }
+  });
   refresh();
 }
 
@@ -223,14 +239,18 @@ export async function deleteTask(id: number) {
 
 /* ---------- Habits ---------- */
 
-export async function toggleHabit(id: number, done: boolean) {
+/** `date` is the day the page was showing: a tick just after midnight still counts for the day it was made on. */
+export async function toggleHabit(id: number, done: boolean, date: string) {
   await requireAuth();
   const habitId = cleanId(id);
+  const today = await getToday();
+  if (date !== today && date !== addDays(today, -1)) throw new Error("Habits can only be changed for today or yesterday");
   const db = await getDb();
-  const date = await getToday();
   const source = `habit:${habitId}:${date}`;
   await db.transaction(async (tx) => {
     if (done === true) {
+      const [habit] = await tx.select({ id: schema.habits.id }).from(schema.habits).where(eq(schema.habits.id, habitId)).for("share");
+      if (!habit) return; // deleted on another device
       await tx.insert(schema.habitLogs).values({ habitId, date }).onConflictDoNothing();
       await tx.insert(schema.pointEvents).values({ source, points: POINTS.habit, date }).onConflictDoNothing();
     } else {
