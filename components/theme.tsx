@@ -1,6 +1,7 @@
 "use client";
 
-import { Monitor, Moon, Sun } from "lucide-react";
+import { Moon, Sun } from "lucide-react";
+import { usePathname } from "next/navigation";
 import { useSyncExternalStore } from "react";
 import { applyTheme, readTheme, THEMES, type Theme } from "./theme-script";
 
@@ -17,27 +18,43 @@ const subscribe = (listener: () => void) => {
   };
 };
 
-const ICONS = { auto: Monitor, light: Sun, dark: Moon };
+const ICONS = { light: Sun, dark: Moon };
 
 export function ThemeToggle() {
   const theme = useSyncExternalStore<Theme>(subscribe, readTheme, () => "auto");
-  const Icon = ICONS[theme];
-  const next = THEMES[(THEMES.indexOf(theme) + 1) % THEMES.length];
 
   return (
-    <button
-      type="button"
-      onClick={() => {
-        localStorage.setItem("theme", next);
-        applyTheme(next);
-        listeners.forEach((l) => l());
-      }}
-      title={`Theme: ${theme}. Switch to ${next}.`}
-      aria-label={`Theme: ${theme}. Switch to ${next}.`}
-      className="inline-flex h-10 cursor-pointer items-center gap-1.5 rounded-full border border-white/70 bg-white/80 px-3 text-xs font-semibold capitalize text-slate-700 shadow-sm backdrop-blur dark:border-white/10 dark:bg-slate-900/70 dark:text-slate-200"
-    >
-      <Icon className="size-4" />
-      {theme}
-    </button>
+    <div role="group" aria-label="Theme" className="glass inline-flex gap-1 rounded-full p-1">
+      {THEMES.map((option) => {
+        const Icon = option === "auto" ? null : ICONS[option];
+        return (
+          <button
+            key={option}
+            type="button"
+            aria-pressed={theme === option}
+            aria-label={`${option} theme`}
+            title={`${option} theme`}
+            onClick={() => {
+              localStorage.setItem("theme", option);
+              applyTheme(option);
+              listeners.forEach((l) => l());
+            }}
+            className="inline-flex h-8 min-w-9 cursor-pointer items-center justify-center rounded-full px-2 text-xs font-semibold capitalize aria-pressed:bg-moss aria-pressed:text-white dark:aria-pressed:bg-moss-600"
+          >
+            {Icon ? <Icon className="size-4" /> : option}
+          </button>
+        );
+      })}
+    </div>
+  );
+}
+
+/** The corner toggle on every page except Today, which places its own under the progress card. */
+export function HeaderThemeToggle() {
+  if (usePathname() === "/") return null;
+  return (
+    <div className="absolute top-[max(1rem,env(safe-area-inset-top))] right-4 z-10 sm:right-6">
+      <ThemeToggle />
+    </div>
   );
 }

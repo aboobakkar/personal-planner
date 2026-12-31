@@ -44,7 +44,7 @@ export default async function HealthPage() {
                   return (
                     <td key={d} className="text-center">
                       <span
-                        className={`inline-block size-4 rounded-full ${ok ? "bg-emerald-500" : "bg-slate-200 dark:bg-white/10"}`}
+                        className={`inline-block size-4 rounded-full ${ok ? "bg-moss-600 dark:bg-moss-300" : "bg-moss/15 dark:bg-white/15"}`}
                         role="img"
                         aria-label={`${formatDate(d)}: ${ok ? "done" : "not done"}`}
                       />

@@ -12,7 +12,7 @@ export function LoginForm() {
         {pending ? "Checking…" : "Unlock"}
       </button>
       {state.error && (
-        <p role="alert" className="text-center text-sm text-rose-600">
+        <p role="alert" className="text-center text-sm text-rose-700 dark:text-rose-300">
           {state.error}
         </p>
       )}

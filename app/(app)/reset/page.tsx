@@ -44,7 +44,7 @@ export default async function ResetPage({ searchParams }: { searchParams: Promis
       </section>
       {others.length > 0 && (
         <>
-          <h2 className="card-title mb-2">Past reviews</h2>
+          <h2 className="section-title">Past reviews</h2>
           <Records resource="reviews" rows={others} defaults={{ month }} empty="" />
         </>
       )}

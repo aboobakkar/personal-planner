@@ -35,7 +35,7 @@ export default async function YearPage() {
           return (
             <li key={m} className="card">
               <h2 className="font-semibold">{monthName(m, { month: "long" })}</h2>
-              <p className="text-sm wrap-anywhere text-violet-700 dark:text-violet-300">{plan?.theme ?? "No theme yet"}</p>
+              <p className="text-sm wrap-anywhere font-serif italic text-moss dark:text-moss-300">{plan?.theme ?? "No theme yet"}</p>
               <p className="muted mt-2">
                 {stats?.days ?? 0} days · {stats?.points ?? 0} pts
               </p>
@@ -46,7 +46,7 @@ export default async function YearPage() {
           );
         })}
       </ol>
-      <h2 className="card-title mb-2">Month themes</h2>
+      <h2 className="section-title">Month themes</h2>
       <Records resource="monthPlans" rows={plans} defaults={{ month: `${PLANNER_YEAR}-01` }} empty={`Give each month of ${PLANNER_YEAR} a theme.`} />
     </>
   );

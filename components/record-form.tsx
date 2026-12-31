@@ -73,7 +73,7 @@ export function RecordForm({
     >
       {(fields as Field[]).map((field) => (
         <label key={field.name} className={`min-w-0 ${field.wide || field.type === "textarea" ? "sm:col-span-2" : ""}`}>
-          <span className="mb-1 block text-xs font-medium text-slate-500 dark:text-slate-400">{field.label}</span>
+          <span className="mb-1 block text-xs font-medium text-slate-700 dark:text-slate-300">{field.label}</span>
           <Input field={field} value={initialValue(field, row, defaults)} />
         </label>
       ))}
@@ -87,7 +87,7 @@ export function RecordForm({
           </button>
         )}
         {message && (
-          <p role="status" className={`text-sm ${message.error ? "text-rose-600" : "text-emerald-600"}`}>
+          <p role="status" className={`text-sm ${message.error ? "text-rose-700 dark:text-rose-300" : "text-emerald-800 dark:text-emerald-300"}`}>
             {message.text}
           </p>
         )}
