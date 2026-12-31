@@ -1,7 +1,7 @@
 # Multi-user implementation plan
 
 Status on 2027-01-01: direction approved with revisions, which are included here. **Phase 0 is merged into `main` (pull request #6).
-Phase 1 is done locally. Phase 2 needs separate approval.** Nothing here has been applied to production.
+Phases 1, 2 and 3 are done locally. Phase 4, launch, needs separate approval.** Nothing here has been applied to production.
 
 ## Decisions
 
@@ -88,7 +88,7 @@ A mistake in one layer must not expose data, because the next one still holds.
 - **The database enforces the rule.** A trigger on inserting a user requires a verified address with an open invite, and marks the invite as used in the same statement. Creating the account and using the invite therefore succeed or fail together, two simultaneous attempts cannot both win, and no sign-up endpoint can go around it.
 - Better Auth's checks (`validateUserInfo` and the user creation hook) run first, for a friendly message. They are not relied on for safety: the library's transactions are off by default and its documentation does not fully describe hook timing. We turn transactions on. If a sign-in is interrupted, repeating it must finish it; this is tested.
 - Email and password endpoints stay off, only three addresses are open (start sign-in, Google's callback, sign-out), automatic account linking is off, and no admin or organization plugin is used (the admin plugin can sign in as other users).
-- Every refusal shows the same message, "This planner is invite-only", whether or not the address is known.
+- Every refusal shows the same message, "The planner is by invitation only", whether or not the address is known.
 - **Sole owner:** the database refuses to delete, disable or demote the last active owner.
 
 ## Privacy and user data
@@ -108,7 +108,7 @@ A mistake in one layer must not expose data, because the next one still holds.
 - Soft-deleted records: 30 days, then removed for good. Clean-up runs when that user next saves something, so for someone who stops using the app it waits until they return or delete the account.
 - Deleted accounts: removed from the live database at once.
 - Encrypted dumps: 35 days. Neon history: its plan's window (6 hours on Free, up to 7 days on Launch).
-- A list of deleted account ids, without names or addresses, is kept with the backups for 35 days. After any restore, those accounts are deleted again before the app reopens.
+- A list of deleted account ids, without names or addresses, is kept in the database (`deleted_accounts`, filled by a trigger) and with the backups for 35 days. After any restore, those accounts are deleted again before the app reopens. If the old database is lost completely, deletions since the last saved list are not known.
 
 ## Backups
 
@@ -147,9 +147,9 @@ Each step needs approval. Until step 4, the current app keeps running on its own
 ## Phases
 
 - **Phase 0, database safety (small, low risk):** done on a branch, awaiting review.
-- **Phase 1, foundation (large, high risk):** new schema, Better Auth, roles, RLS, `withUser`, scoped queries, preferences, planning years. Local only.
-- **Phase 2, security tests (small to medium, medium risk):** full isolation, connection pool and session tests on real PostgreSQL, and one backup and restore rehearsal.
-- **Phase 3, beta features (medium, medium risk):** invites, onboarding, admin, feedback, export, deletion, privacy page.
+- **Phase 1, foundation (large, high risk):** done locally. New schema, Better Auth, roles, RLS, `withUser`, scoped queries, preferences, planning years. Local only.
+- **Phase 2, security tests (small to medium, medium risk):** done locally. Full isolation, connection pool and session tests on real PostgreSQL, and one backup and restore rehearsal.
+- **Phase 3, beta features (medium, medium risk):** done locally. Invites, onboarding, admin, feedback, export, deletion, privacy page.
 - **Phase 4, launch (small, medium risk):** the six steps above.
 - **Phase 5, P1** and **Phase 6, P2:** the original roadmap, built on this foundation. P2 follows feedback from real users.
 
@@ -175,6 +175,39 @@ Local databases only. Every step ends with all tests passing.
 6. **Scoped queries.** Done on 2027-01-01, on local databases only. Every page and action uses `asUser()`; an account gets its preferences, planning year and dropdown lists on first use. The old schema, `getDb()`, the welcome page and the test bypass are gone. The app does not read `DATABASE_URL`, and a Vercel build stops while the old settings are present. Two-user tests cover every page and action, with and without row-level security. A backup by `planner_maintenance` was restored and accepted by the migration command on a local PostgreSQL 18. Known: without pipelining, `pg` 8 warns once that queries sent together will need another way in `pg` 9; check this before that upgrade.
 7. **Per-user name, theme, currency, time zone, year and word.** Done on 2027-01-01, together with "hide completed". `asUser()` reads them with each page, and "today" follows the chosen time zone. The account's theme is applied before the first paint. Goals are shown for the active year.
 8. **Measure** page speed against P0. Done on 2027-01-01; figures in `IMPROVEMENT_PLAN.md`. Loading in the browser is unchanged. The server takes about 20 ms longer per page, plus 6 more round trips to the database, so the app must run in the database's region.
+
+### Phases 2 and 3: result
+
+Done on 2027-01-01, on local databases only.
+
+- **Recovery rehearsal** (`npm run test:recovery`), with an administrator without superuser rights, as on Neon: set up, label, migrate, invite the owner, encrypted dump, restore with every row of every table compared, delete an account, lose the database, recover it, delete the account again, and check the roles, rules and app start.
+- **Found and fixed:** after signing out, the Back button could show pages from the browser's memory. A database failure while checking a session put the session's token in the error log. Google's picture address was stored without being used.
+- **New table and column** (`drizzle-multi/0003_account_care.sql`): `deleted_accounts`, and the last day someone was active.
+- **Sign-in again before deleting** means going through Google's account choice within the last 10 minutes. Google may not ask for the password again.
+- **Not testable locally:** real Google sign-in, Neon's own roles, pooler and history. They are part of the launch checklist.
+
+### Launch checklist
+
+Before deploying:
+
+- [ ] Owner decides: Neon Free (6 hours of history) or paid (7 days), and where encrypted dumps are kept.
+- [ ] New, empty Neon project in the region of the Vercel functions. The old project stays untouched.
+- [ ] `db/roles.sql` as administrator, four passwords, label `production`, first migration.
+- [ ] Check on Neon that `planner_app` and `planner_auth` pass the role check, and that `planner_maintenance` can make a dump. If Neon does not let the administrator grant `BYPASSRLS`, stop and choose another way to make backups.
+- [ ] Google client for the live address; app name and contact address filled in; **publish** the app in Google Auth Platform.
+- [ ] Vercel, Production only: the two database addresses, a new `BETTER_AUTH_SECRET`, `BETTER_AUTH_URL` and the Google keys. Remove `DATABASE_URL`, `DATABASE_URL_UNPOOLED` and `APP_PASSWORD`. No database for previews.
+- [ ] Owner types their Google address into `npm run invite -- --production`.
+- [ ] Pull request reviewed and merged. Merging into `main` deploys the live app, so only after everything above.
+
+After deploying, before inviting anyone:
+
+- [ ] Real Google sign-in on phone and laptop; an uninvited account is refused; the welcome page, export and sign-out work.
+- [ ] A second test account sees nothing of the owner's; then delete it on the Account page.
+- [ ] Old deployments and the PIN give no access to the new database.
+- [ ] Dump, encrypt, restore and compare once with the live database. Set a weekly reminder for dumps, and a monthly one for a restore.
+- [ ] Vercel's logs show no names, addresses or entries.
+- [ ] Read the privacy page once more against the choices made above.
+- [ ] Use it for a few days, then invite people one by one.
 
 Needed from the owner before step 5: a Google Cloud OAuth client for local use, entered in `.env` and not sent in chat.
 

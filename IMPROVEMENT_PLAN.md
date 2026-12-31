@@ -91,7 +91,7 @@ input and checkbox borders at least 3.2:1. This does not cover text placed direc
 1. [x] P0 final check. Found: local runs and migrations could reach production. Fixed in step 2a.
 2. [x] P0 pull request (#5), merged and live.
    - [x] 2a. Phase 0, database safety: merged (#6).
-3. [ ] Multi-user foundation: sign-in, database roles, row-level security, scoped queries (Phase 1).
+3. [x] Multi-user foundation: sign-in, database roles, row-level security, scoped queries (Phase 1).
    - [x] Step 1, row-level security proof of concept on local servers; now part of `tests/multi`.
    - [x] Step 2, Better Auth 1.7.32 installed and configured, not connected to the app.
    - [x] Step 3, new multi-user schema and its own migrations in `drizzle-multi/`, beside the current ones.
@@ -100,8 +100,10 @@ input and checkbox borders at least 3.2:1. This does not cover text placed direc
    - [x] Step 6, every page and action limited to the signed-in user; old database code removed.
    - [x] Step 7, per-user name, theme, currency, time zone and year.
    - [x] Step 8, page speed measured against P0 (see "Performance").
-4. [ ] Security tests on real PostgreSQL, and one backup and restore rehearsal (Phase 2).
-5. [ ] Onboarding and invite-only beta, then launch on the new database (Phases 3 and 4).
+4. [x] Security tests on real PostgreSQL, and a backup and recovery rehearsal (Phase 2), on local servers.
+5. [ ] Invite-only beta on the new database.
+   - [x] Welcome page, invites, admin, feedback, export, account deletion and privacy page (Phase 3), locally.
+   - [ ] Launch (Phase 4): see the checklist in `MULTI_USER_IMPLEMENTATION_PLAN.md`.
 6. [ ] P1: goal priority, money categories, budgets and the rest (Phase 5).
 7. [ ] P2, after feedback from real users (Phase 6).
 

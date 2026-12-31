@@ -68,6 +68,7 @@ const idOf = async (userId: string, title: string) => (await rows<{ id: number }
 
 let ann: string, bob: string, annIds: Ids;
 const as = (who: "ann" | "bob" | "cam") => signInAs(`${who}@example.com`);
+const welcomed = () => admin.update(schema.preferences).set({ onboardedAt: new Date(0) });
 async function prepare() {
   plannerUses(app);
   await empty();
@@ -139,6 +140,8 @@ const ACTIONS: Record<keyof typeof actions, (ids: Ids) => Promise<unknown>> = {
   addOption: () => actions.addOption("goal_area", "New"),
   renameOption: (ids) => actions.renameOption(ids.option, "changed"),
   deleteOption: (ids) => actions.deleteOption(ids.option),
+  completeWelcome: () =>
+    actions.completeWelcome({ name: "welcomed", year: 2030, word: "welcomed", currency: "EUR", timeZone: null, habits: ["10 min reading"], categories: ["Travel"] }),
   setName: () => actions.setName("changed"),
   setWord: () => actions.setWord("changed"),
   setTheme: () => actions.setTheme("dark"),
@@ -150,14 +153,17 @@ const ACTIONS: Record<keyof typeof actions, (ids: Ids) => Promise<unknown>> = {
   deleteRecord: (ids) => actions.deleteRecord("events", ids.records.events),
 };
 /** These work on the caller's own data whatever ids exist, so they do change something for Bob. */
-const NOT_AIMED = ["addTask", "addOption", "setName", "setWord", "setTheme", "setCurrency", "setTimeZone", "setShowCompleted", "setYear"];
+const NOT_AIMED = ["completeWelcome", "addTask", "addOption", "setName", "setWord", "setTheme", "setCurrency", "setTimeZone", "setShowCompleted", "setYear"];
 
 describe.each([
   ["row-level security and the app's filters", () => app],
   ["the app's filters alone", () => admin],
 ] as const)("with %s", (_, connection) => {
   describe("pages", () => {
-    beforeAll(prepare);
+    beforeAll(async () => {
+      await prepare();
+      await welcomed();
+    });
     it.each(Object.keys(PAGES))("/%s shows each person only their own data", async (page) => {
       plannerUses(connection());
       for (const [who, other] of [["ann", "bob"], ["bob", "ann"]] as const) {
@@ -293,8 +299,19 @@ describe.each([
   });
 });
 
+it("an ended session can do nothing, although its cookie is still there", async () => {
+  await prepare();
+  await as("ann");
+  await admin.execute(sql`delete from sessions`);
+  const before = await snapshot(ann);
+  for (const [name, run] of Object.entries(ACTIONS)) expect(await run(annIds).then(() => "done", (error: Error) => error.message), name).toBe("REDIRECT /login");
+  for (const page of Object.keys(PAGES)) expect(await render(page).then(() => "shown", (error: Error) => error.message), page).toBe("REDIRECT /login");
+  expect(await snapshot(ann)).toEqual(before);
+});
+
 it("every page and action is covered here", () => {
   const files = readdirSync(FOLDER, { recursive: true, encoding: "utf8" }).filter((file) => path.basename(file) === "page.tsx");
-  expect(files.map((file) => path.dirname(file).replace(/^\.$/, "")).sort()).toEqual(Object.keys(PAGES).sort());
+  const inPeopleTest = ["account", "admin"]; // people.test.ts
+  expect(files.map((file) => path.dirname(file).replace(/^\.$/, "")).sort()).toEqual([...Object.keys(PAGES), ...inPeopleTest].sort());
   expect(Object.keys(actions).sort()).toEqual(Object.keys(ACTIONS).sort());
 });

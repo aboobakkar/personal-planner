@@ -11,6 +11,7 @@
     "typecheck": "next typegen && tsc --noEmit",
     "test": "vitest run",
     "test:server": "tests/multi/server.sh",
+    "test:recovery": "tests/multi/recovery.sh",
     "test:e2e": "playwright test",
     "db:generate": "drizzle-kit generate",
     "db:check": "tsx scripts/check-db.ts",

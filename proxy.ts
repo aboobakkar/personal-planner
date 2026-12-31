@@ -14,8 +14,8 @@ async function contentSecurityPolicy() {
     `script-src 'self' 'nonce-${nonce}' ${await themeHashes} 'strict-dynamic'${dev ? " 'unsafe-eval'" : ""}`,
     // React and Radix set style attributes, which a nonce cannot cover.
     "style-src 'self' 'unsafe-inline'",
-    // Vision board pictures come from any address.
-    "img-src 'self' data: https: http:",
+    // Vision board pictures come from any https address.
+    "img-src 'self' data: https:",
     "object-src 'none'",
     "base-uri 'self'",
     "form-action 'self'",
@@ -28,7 +28,7 @@ const SESSION_COOKIES = ["better-auth.session_token", "__Secure-better-auth.sess
 
 export async function proxy(request: NextRequest) {
   const { pathname } = request.nextUrl;
-  const open = pathname === "/login" || pathname.startsWith("/api/auth/");
+  const open = pathname === "/login" || pathname === "/privacy" || pathname.startsWith("/api/auth/");
   if (!open && !SESSION_COOKIES.some((name) => request.cookies.has(name))) {
     return NextResponse.redirect(new URL("/login", request.url));
   }

@@ -45,7 +45,7 @@ describe("requireUser", () => {
   it("gives the person the session belongs to, whatever else the request says", async () => {
     const [b, a] = [await signIn("b@example.com"), await signIn("a@example.com")];
     for (const name of ["x-user-id", "x-user", "authorization", "x-middleware-subrequest"]) request.headers.set(name, b.userId);
-    expect(await requireUser()).toEqual({ id: a.userId, name: "a@example.com", email: "a@example.com", role: "member" });
+    expect(await requireUser()).toEqual({ id: a.userId, name: "a@example.com", email: "a@example.com", role: "member", sessionId: expect.any(String), recentlySignedIn: true });
     expect(requireUser).toHaveLength(0);
   });
   it("refuses requests without a real session", async () => {
@@ -92,13 +92,14 @@ describe("requireUser", () => {
     }
   });
   it("treats a database problem as an error, not as a visitor", async () => {
-    await signIn();
+    const { token } = await signIn();
     vi.spyOn(console, "error").mockImplementation(() => {});
     await admin.execute("alter table sessions rename to sessions_away");
     try {
       const error = await requireUser().catch((e: Error) => e);
       expect(error).toBeInstanceOf(Error);
       expect((error as Error).message).not.toContain("REDIRECT");
+      expect(inspect(error, { depth: 9 }) + inspect(vi.mocked(console.error).mock.calls, { depth: 9 })).not.toContain(token);
     } finally {
       await admin.execute("alter table sessions_away rename to sessions");
       vi.restoreAllMocks();

@@ -10,7 +10,7 @@ import { addUser, admin, app, auth, code, empty, fill, onServer, rows, tables, Y
 
 const [DENIED, FK] = ["42501", "23503"]; // 42501 is also what a policy answers
 const named = tables.map((table) => [getTableName(table), table] as const);
-const signInTables = ["users", "sessions", "accounts", "verifications", "rate_limits", "invites", "feedback"];
+const signInTables = ["users", "sessions", "accounts", "verifications", "rate_limits", "invites", "feedback", "deleted_accounts"];
 const count = async (db: Pick<Database, "execute">, name: string, where = sql`true`) => (await rows<{ n: number }>(sql`select count(*)::int n from ${sql.identifier(name)} where ${where}`, db))[0].n;
 
 let a: string, b: string, ofA: { habit: number; goal: number };
@@ -41,7 +41,7 @@ describe("database roles", () => {
     expect(rights("planner_app")).toEqual(Object.fromEntries(named.map(([name]) => [name, all])));
     expect(rights("planner_auth")).toEqual({
       sessions: all, accounts: all, verifications: all, rate_limits: all,
-      users: "delete insert select", invites: "insert select", feedback: "insert select", // and some columns, below
+      users: "delete insert select", invites: "insert select", feedback: "insert select", deleted_accounts: "delete insert select", // and some columns, below
     });
     expect(rights("planner_maintenance")).toEqual(Object.fromEntries([...named.map(([name]) => name), ...signInTables].map((name) => [name, "select"])));
 
@@ -49,7 +49,7 @@ describe("database roles", () => {
       where grantee = 'planner_auth' and privilege_type = 'UPDATE' and table_name in ('users', 'invites', 'feedback') order by 1`);
     expect(columns.map((row) => row.name)).toEqual([
       "feedback.handled_at", "invites.accepted_at", "invites.accepted_by", "invites.expires_at", "invites.revoked_at",
-      "users.disabled_at", "users.email", "users.email_verified", "users.image", "users.name", "users.updated_at",
+      "users.disabled_at", "users.email", "users.email_verified", "users.image", "users.last_active_on", "users.name", "users.updated_at",
     ]);
   });
 
@@ -103,7 +103,7 @@ it("no database function runs with more rights than its caller", async () => {
     select proname as name, prosecdef as definer, lanname as language, array_to_string(proconfig, ',') as path,
       exists (select from aclexplode(coalesce(proacl, acldefault('f', proowner))) where grantee = 0) as open
     from pg_proc join pg_language l on l.oid = prolang where pronamespace = 'public'::regnamespace`);
-  expect(functions.map((f) => f.name).sort()).toEqual(["check_new_session", "clear_old_rate_limits", "current_user_id", "end_sessions", "link_invite", "protect_owner", "use_invite"]);
+  expect(functions.map((f) => f.name).sort()).toEqual(["check_new_session", "clear_old_rate_limits", "current_user_id", "end_sessions", "link_invite", "protect_owner", "remember_deletion", "use_invite"]);
   for (const f of functions) {
     expect([f.name, f.definer, f.open]).toEqual([f.name, false, false]);
     // Names inside a function must not be redirected. The one in plain SQL is bound to its functions when it is created.

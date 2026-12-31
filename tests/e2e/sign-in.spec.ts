@@ -1,14 +1,15 @@
 import { readFileSync } from "node:fs";
 import AxeBuilder from "@axe-core/playwright";
 import { expect, test, type Page } from "@playwright/test";
-import { continueAs, person, quickAdd } from "./helpers";
+import { continueAs, person, quickAdd, skipWelcome } from "./helpers";
 
-const PLANNER = ["/", "/journey", "/goals", "/content", "/money", "/health", "/reset", "/calendar", "/year", "/vision", "/settings"];
+const PLANNER = ["/", "/journey", "/goals", "/content", "/money", "/health", "/reset", "/calendar", "/year", "/vision", "/settings", "/account"];
 const COOKIE = "better-auth.session_token";
 
 async function signIn(page: Page, name: string) {
   await page.goto("/login");
   await continueAs(page, person(name));
+  await skipWelcome(page);
   await expect(page.getByRole("heading", { level: 1 })).toHaveText(new RegExp(`^Good .*, ${person(name).name}$`));
 }
 
@@ -134,6 +135,120 @@ test("no page part and no action answers without a session", async ({ request, b
     const answer = await request.post("/", { maxRedirects: 0, headers: { cookie, "next-action": id, origin: baseURL!, "content-type": "text/plain;charset=UTF-8" }, data: "[]" });
     expect(answer.headers()["x-action-redirect"], exportedName).toContain("/login");
   }
+});
+
+test("the next person on a shared browser finds nothing, not even with the Back button", async ({ page, request }) => {
+  await signIn(page, "dora");
+  await page.setViewportSize({ width: 1280, height: 900 });
+  await quickAdd(page, "dora-task");
+  const links = page.getByRole("navigation", { name: "All pages" });
+  await links.getByRole("link", { name: "Calendar" }).click();
+  await expect(page.getByText("dora-task").first()).toBeVisible();
+  const cookie = (await page.context().cookies()).map((c) => `${c.name}=${c.value}`).join("; ");
+  for (const path of ["/", "/calendar"]) expect((await request.get(path, { headers: { cookie } })).headers()["cache-control"], path).toMatch(/no-store/);
+
+  // Signing out loads a new page, which empties the browser's memory of the ones before.
+  await page.evaluate(() => Object.assign(window, { sameDocument: true }));
+  await page.getByRole("button", { name: "Sign out" }).click();
+  await page.waitForFunction(() => location.pathname === "/login" && !("sameDocument" in window) && document.readyState === "complete");
+  // Notes it if her entries appear even for a moment.
+  await page.addInitScript(() => {
+    new MutationObserver(() => document.body?.textContent?.includes("dora-") && localStorage.setItem("seen", "dora")).observe(document, { childList: true, subtree: true, characterData: true });
+  });
+  for (let i = 0; i < 2; i++) {
+    await page.goBack();
+    await expect(page).toHaveURL(/login/);
+    await expect(page.getByRole("button", { name: "Sign in with Google" })).toBeVisible();
+    expect(await page.content()).not.toContain("dora-");
+  }
+  await signIn(page, "erik");
+  await page.goBack();
+  await expect(page.getByRole("heading", { level: 1 })).toBeVisible();
+  expect(await page.content()).not.toContain("dora-");
+  const stored = await page.evaluate(async () => JSON.stringify([Object.entries(localStorage), Object.entries(sessionStorage), await Promise.all((await caches.keys()).map(async (key) => (await (await caches.open(key)).keys()).map((r) => r.url)))]));
+  expect(stored).not.toMatch(/dora|calendar/);
+});
+
+test("a new person chooses how to start, and can take the data along and leave", async ({ page, context }) => {
+  await page.goto("/login");
+  await continueAs(page, person("gina"));
+  await expect(page.getByRole("heading", { level: 1 })).toHaveText("Welcome, Gina");
+  for (const width of [320, 390, 768, 1280]) {
+    await page.setViewportSize({ width, height: 850 });
+    expect(await page.evaluate(() => document.documentElement.scrollWidth - innerWidth), `${width}px`).toBeLessThanOrEqual(0);
+  }
+  for (const colorScheme of ["light", "dark"] as const) {
+    await page.emulateMedia({ colorScheme, reducedMotion: "reduce" });
+    expect((await new AxeBuilder({ page }).analyze()).violations.map((v) => v.id), colorScheme).toEqual([]);
+  }
+  await page.getByLabel("What should we call you?").fill("Gigi");
+  await page.getByLabel("Your word for the year").fill("Brave");
+  await page.getByText("10 min reading").click();
+  await page.getByText("Travel", { exact: true }).click();
+  await page.getByRole("button", { name: "Start planning" }).click();
+  await expect(page.getByRole("heading", { level: 1 })).toHaveText(/^Good .*, Gigi$/);
+  await expect(page.getByRole("checkbox", { name: "10 min reading" })).toBeVisible();
+  await page.goto("/welcome"); // only once
+  await expect(page.getByRole("heading", { level: 1 })).toHaveText(/^Good/);
+
+  await page.goto("/account");
+  const [download] = await Promise.all([page.waitForEvent("download"), page.getByRole("link", { name: "Download my data" }).click()]);
+  expect(download.suggestedFilename()).toMatch(/^life-planner-.*\.json$/);
+  const data = JSON.parse(readFileSync(await download.path(), "utf8"));
+  expect(data).toMatchObject({ account: { email: "gina@example.com" }, planner: { habits: [{ name: "10 min reading" }], preferences: [{ displayName: "Gigi" }] } });
+
+  const remove = page.getByRole("button", { name: "Delete my account" });
+  await page.getByLabel("to confirm").fill("someone@example.com");
+  await remove.click();
+  await expect(page.getByRole("alert").getByText("not the address")).toBeVisible();
+  await page.getByLabel("to confirm").fill("gina@example.com");
+  await remove.click();
+  await expect(page.getByText("has been deleted")).toBeVisible();
+  expect((await context.cookies()).filter(({ name }) => name === COOKIE)).toEqual([]);
+  await page.goto("/account");
+  await expect(page).toHaveURL(/\/login$/);
+});
+
+test("the owner manages people, whom the admin page does not exist for", async ({ browser }) => {
+  test.slow();
+  const [hugo, boss] = [await (await browser.newContext()).newPage(), await (await browser.newContext()).newPage()];
+  await Promise.all([signIn(hugo, "hugo"), signIn(boss, "boss")]);
+  await quickAdd(hugo, "hugo-secret");
+  await hugo.goto("/admin");
+  await expect(hugo.getByRole("heading", { level: 1 })).toHaveText("Page not found");
+  expect(await hugo.content()).not.toMatch(/boss@example|Google address/);
+  await hugo.goto("/account");
+  await expect(hugo.getByRole("link", { name: "Admin" })).toHaveCount(0);
+  await hugo.getByLabel("Your feedback").fill("hugo says hello");
+  await hugo.getByRole("button", { name: "Send" }).click();
+  await expect(hugo.getByText("It has been sent")).toBeVisible();
+
+  await boss.goto("/admin");
+  for (const width of [320, 390, 768, 1280]) {
+    await boss.setViewportSize({ width, height: 900 });
+    expect(await boss.evaluate(() => document.documentElement.scrollWidth - innerWidth), `${width}px`).toBeLessThanOrEqual(0);
+  }
+  for (const colorScheme of ["light", "dark"] as const) {
+    await boss.emulateMedia({ colorScheme, reducedMotion: "reduce" });
+    expect((await new AxeBuilder({ page: boss }).analyze()).violations.map((v) => v.id), colorScheme).toEqual([]);
+  }
+  expect(await boss.content()).not.toContain("hugo-secret");
+  await expect(boss.getByText("hugo says hello")).toBeVisible();
+  await boss.getByLabel("Google address to invite").fill("ivy@example.com");
+  await boss.getByRole("button", { name: "Invite", exact: true }).click();
+  await boss.getByRole("button", { name: "Revoke the invite of ivy@example.com" }).click();
+  await expect(boss.getByText("ivy@example.com")).toHaveCount(0);
+
+  const actions = boss.getByRole("group", { name: "Actions for hugo@example.com" });
+  boss.on("dialog", (dialog) => dialog.accept());
+  await actions.getByRole("button", { name: "Disable" }).click();
+  await expect(actions.getByRole("button", { name: "Enable" })).toBeVisible();
+  await hugo.goto("/");
+  await expect(hugo).toHaveURL(/\/login$/);
+  await actions.getByRole("button", { name: "Delete…" }).click();
+  await boss.getByLabel("to confirm").fill("hugo@example.com");
+  await boss.getByRole("button", { name: "Delete this account" }).click();
+  await expect(actions).toHaveCount(0);
 });
 
 test("made-up sessions and the old PIN open nothing", async ({ request }) => {

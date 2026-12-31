@@ -89,34 +89,40 @@ function OptionRow({ option, onError }: { option: Option; onError: (message: str
   );
 }
 
-const DEVICE = "device";
-const currencies = Object.entries(CURRENCIES).map(([value, name]) => ({ value, label: `${value} · ${name}` }));
+export const DEVICE = "device";
+export const currencies = Object.entries(CURRENCIES).map(([value, name]) => ({ value, label: `${value} · ${name}` }));
 
 // The list of time zones is the browser's own, so it is only known after the page has loaded.
-let zones: string[] | undefined;
-const readZones = () => (zones ??= Intl.supportedValuesOf("timeZone"));
+let zoneNames: string[] | undefined;
+const readZones = () => (zoneNames ??= Intl.supportedValuesOf("timeZone"));
 const noZones: string[] = [];
 const never = () => () => {};
 
-type Profile = { name: string; word: string; year: number; today: string; currency: string; timeZone: string | null };
+export function useZones(chosen: string | null): SelectOption[] {
+  const known = useSyncExternalStore(never, readZones, () => noZones);
+  const names = [...new Set([...(chosen ? [chosen] : []), ...known])].sort();
+  return [{ value: DEVICE, label: "Same as this device" }, ...names.map((value) => ({ value, label: value.replaceAll("_", " ") }))];
+}
+
+/** Last year to three years ahead, and the chosen one. */
+export function yearsAround(today: string, chosen: number): string[] {
+  const thisYear = Number(today.slice(0, 4));
+  return [...new Set([chosen, ...Array.from({ length: 5 }, (_, i) => thisYear - 1 + i)])].sort().map(String);
+}
+
+export type Profile = { name: string; word: string; year: number; today: string; currency: string; timeZone: string | null };
 
 export function Preferences({ profile }: { profile: Profile }) {
   const { name, word, year, currency, timeZone } = profile;
-  const known = useSyncExternalStore(never, readZones, () => noZones);
-  const thisYear = Number(profile.today.slice(0, 4));
-  const years = [...new Set([year, ...Array.from({ length: 5 }, (_, i) => thisYear - 1 + i)])].sort().map(String);
-  const zoneOptions = [
-    { value: DEVICE, label: "Same as this device" },
-    ...[...new Set([...(timeZone ? [timeZone] : []), ...known])].sort().map((value) => ({ value, label: value.replaceAll("_", " ") })),
-  ];
+  const zones = useZones(timeZone);
   return (
     <section className="card space-y-3" aria-label="Preferences">
       <h2 className="card-title">Preferences</h2>
       <Preference label="Display name" value={name} maxLength={40} onSave={setName} />
       <Preference key={year} label={`Word for ${year}`} value={word} maxLength={30} onSave={setWord} />
-      <Choice label="Planning year" value={String(year)} options={years} onSave={(value) => setYear(Number(value))} hint="Goals, month themes and the word belong to a year. Other years are kept." />
+      <Choice label="Planning year" value={String(year)} options={yearsAround(profile.today, year)} onSave={(value) => setYear(Number(value))} hint="Goals, month themes and the word belong to a year. Other years are kept." />
       <Choice label="Currency" value={currency} options={currencies} onSave={setCurrency} hint="Changes how amounts are shown. Nothing is converted." />
-      <Choice label="Time zone" value={timeZone ?? DEVICE} options={zoneOptions} onSave={(value) => setTimeZone(value === DEVICE ? null : value)} hint="Decides when a new day starts." />
+      <Choice label="Time zone" value={timeZone ?? DEVICE} options={zones} onSave={(value) => setTimeZone(value === DEVICE ? null : value)} hint="Decides when a new day starts." />
     </section>
   );
 }
