@@ -1,10 +1,11 @@
 "use client";
 
 import { Pencil, Plus, Trash2 } from "lucide-react";
-import { useState, useTransition } from "react";
+import { useState } from "react";
 import { addOption, deleteOption, renameOption, setName, setWord } from "@/app/actions";
 import { OPTION_GROUPS, type OptionGroup } from "@/lib/options";
 import { InlineEdit } from "./controls";
+import { useSave } from "./use-save";
 
 type Option = { id: number; label: string };
 
@@ -12,7 +13,7 @@ export function OptionList({ group, options }: { group: OptionGroup; options: Op
   const { title, hint } = OPTION_GROUPS[group];
   const [label, setLabel] = useState("");
   const [error, setError] = useState("");
-  const [pending, start] = useTransition();
+  const [pending, start] = useSave();
 
   return (
     <section className="card space-y-2" aria-label={title}>
@@ -54,7 +55,7 @@ export function OptionList({ group, options }: { group: OptionGroup; options: Op
 
 function OptionRow({ option, onError }: { option: Option; onError: (message: string) => void }) {
   const [editing, setEditing] = useState(false);
-  const [pending, start] = useTransition();
+  const [pending, start] = useSave();
 
   if (editing) {
     return (
@@ -99,7 +100,7 @@ export function Preferences({ name, word, year }: { name: string; word: string; 
 function Preference({ label, value, maxLength, onSave }: { label: string; value: string; maxLength: number; onSave: (v: string) => Promise<void> }) {
   const [text, setText] = useState(value);
   const [saved, setSaved] = useState(false);
-  const [pending, start] = useTransition();
+  const [pending, start] = useSave();
   return (
     <form
       onSubmit={(e) => {

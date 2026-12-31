@@ -1,7 +1,7 @@
 "use client";
 
 import { Pencil, Plus, Trash2 } from "lucide-react";
-import { useState, useTransition } from "react";
+import { useState } from "react";
 import { deleteRecord } from "@/app/actions";
 import { formatDate, monthName } from "@/lib/dates";
 import type { Subtask } from "@/lib/goals";
@@ -9,6 +9,7 @@ import type { Options } from "@/lib/options";
 import { RESOURCES, type ResourceName, type Row } from "@/lib/resources";
 import { GoalProgress } from "./goal-progress";
 import { RecordForm } from "./record-form";
+import { useSave } from "./use-save";
 
 type View = { title: string; chips?: unknown[]; body?: (string | null)[]; image?: string };
 
@@ -79,7 +80,7 @@ export function Item({
   inColumn?: boolean;
 }) {
   const [editing, setEditing] = useState(false);
-  const [pending, start] = useTransition();
+  const [pending, start] = useSave();
   const v = view(resource, row, currency);
 
   if (editing) {
@@ -125,7 +126,7 @@ export function Item({
           aria-label={`Delete ${v.title}`}
           disabled={pending}
           onClick={() => {
-            if (confirm(`Delete "${v.title}"${subtasks.length ? " and its sub-tasks" : ""}?`)) start(() => deleteRecord(resource, row.id));
+            if (confirm(`Delete "${v.title}"${subtasks.length ? " and its sub-tasks" : ""}?`)) start(() => deleteRecord(resource, row.id), { retry: true });
           }}
         >
           <Trash2 className="size-4" />

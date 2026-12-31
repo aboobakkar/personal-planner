@@ -1,5 +1,6 @@
 import { Nav } from "@/components/nav";
 import { HeaderThemeToggle } from "@/components/theme";
+import { Toaster } from "@/components/toast";
 import { requireAuth } from "@/lib/auth";
 
 export default async function AppLayout({ children }: { children: React.ReactNode }) {
@@ -13,6 +14,7 @@ export default async function AppLayout({ children }: { children: React.ReactNod
           {children}
         </main>
       </div>
+      <Toaster />
     </>
   );
 }

@@ -2,7 +2,7 @@
 
 import { BookOpen, Check, ChevronLeft, ChevronRight, Dumbbell, Flame, Footprints, GlassWater, Leaf, Lightbulb, Moon, NotebookPen, Pencil, Plus, Radio, Trash2 } from "lucide-react";
 import Link from "next/link";
-import { useOptimistic, useState, useTransition } from "react";
+import { useOptimistic, useState } from "react";
 import { addTask, deleteHabit, deleteTask, renameTask, saveHabit, setWord, toggleHabit, toggleTask } from "@/app/actions";
 import { addDays, formatDate } from "@/lib/dates";
 import { level, POINTS, streak } from "@/lib/game";
@@ -11,6 +11,7 @@ import { CheckButton, InlineEdit } from "./controls";
 import { TrailHiker } from "./scenery";
 import { ThemeToggle } from "./theme";
 import { Select } from "./ui/select";
+import { useSave } from "./use-save";
 
 export type Task = { id: number; title: string; dueDate: string; isPriority: boolean; done: boolean };
 export type Habit = { id: number; name: string; done: boolean };
@@ -32,7 +33,7 @@ type Props = {
 type Change = { type: "task" | "habit"; id: number; done: boolean };
 
 export function TodayBoard(props: Props) {
-  const [, start] = useTransition();
+  const [, start] = useSave();
   const [state, apply] = useOptimistic(
     { tasks: props.tasks, habits: props.habits, points: props.points },
     (current, change: Change) => {
@@ -54,7 +55,7 @@ export function TodayBoard(props: Props) {
     start(async () => {
       apply(change);
       await (change.type === "task" ? toggleTask(change.id, change.done) : toggleHabit(change.id, change.done, props.today));
-    });
+    }, { retry: true });
 
   const todays = state.tasks.filter((t) => t.dueDate <= props.today);
   const tomorrows = state.tasks.filter((t) => t.dueDate > props.today);
@@ -214,7 +215,7 @@ function Ring({ done, total }: { done: number; total: number }) {
 
 function TaskRow({ task, overdue, onToggle }: { task: Task; overdue: boolean; onToggle: (done: boolean) => void }) {
   const [editing, setEditing] = useState(false);
-  const [pending, start] = useTransition();
+  const [pending, start] = useSave();
 
   return (
     <li className={`flex items-center gap-1 ${pending ? "opacity-40" : ""}`}>
@@ -229,7 +230,7 @@ function TaskRow({ task, overdue, onToggle }: { task: Task; overdue: boolean; on
           <button type="button" className="icon-btn lg:size-8" aria-label={`Edit ${task.title}`} onClick={() => setEditing(true)}>
             <Pencil className="size-4" />
           </button>
-          <button type="button" className="icon-btn lg:size-8" aria-label={`Delete ${task.title}`} onClick={() => start(() => deleteTask(task.id))}>
+          <button type="button" className="icon-btn lg:size-8" aria-label={`Delete ${task.title}`} onClick={() => start(() => deleteTask(task.id), { retry: true })}>
             <Trash2 className="size-4" />
           </button>
         </>
@@ -240,7 +241,7 @@ function TaskRow({ task, overdue, onToggle }: { task: Task; overdue: boolean; on
 
 function PriorityForm() {
   const [title, setTitle] = useState("");
-  const [pending, start] = useTransition();
+  const [pending, start] = useSave();
   return (
     <form
       className="flex gap-2"
@@ -263,7 +264,7 @@ function PriorityForm() {
 function QuickAdd() {
   const [title, setTitle] = useState("");
   const [when, setWhen] = useState<"today" | "tomorrow">("today");
-  const [pending, start] = useTransition();
+  const [pending, start] = useSave();
   return (
     <form
       className="flex flex-wrap gap-2"
@@ -332,7 +333,7 @@ function HabitsCard({ habits, onToggle }: { habits: Habit[]; onToggle: (id: numb
   const [managing, setManaging] = useState(false);
   const [adding, setAdding] = useState(false);
   const [name, setName] = useState("");
-  const [pending, start] = useTransition();
+  const [pending, start] = useSave();
   const chip = "inline-flex min-h-11 max-w-full cursor-pointer items-center gap-2 rounded-full border px-4 py-1.5 text-left text-sm font-semibold transition";
 
   return (
@@ -407,7 +408,7 @@ function HabitsCard({ habits, onToggle }: { habits: Habit[]; onToggle: (id: numb
 
 function HabitEditor({ habit }: { habit: Habit }) {
   const [editing, setEditing] = useState(false);
-  const [pending, start] = useTransition();
+  const [pending, start] = useSave();
   if (editing) return <InlineEdit value={habit.name} maxLength={80} onSave={(v) => saveHabit(habit.id, v)} onClose={() => setEditing(false)} />;
   return (
     <>
@@ -421,7 +422,7 @@ function HabitEditor({ habit }: { habit: Habit }) {
         aria-label={`Delete ${habit.name}`}
         disabled={pending}
         onClick={() => {
-          if (confirm(`Delete "${habit.name}" and its history?`)) start(() => deleteHabit(habit.id));
+          if (confirm(`Delete "${habit.name}" and its history?`)) start(() => deleteHabit(habit.id), { retry: true });
         }}
       >
         <Trash2 className="size-4" />

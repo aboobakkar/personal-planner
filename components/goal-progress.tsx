@@ -1,15 +1,16 @@
 "use client";
 
 import { ChevronDown, Pencil, Plus, Trash2 } from "lucide-react";
-import { useId, useOptimistic, useState, useTransition } from "react";
+import { useId, useOptimistic, useState } from "react";
 import { addSubtask, deleteSubtask, renameSubtask, setGoalDone, toggleSubtask } from "@/app/actions";
 import { goalProgress, type Subtask } from "@/lib/goals";
 import { CheckButton, InlineEdit } from "./controls";
+import { useSave } from "./use-save";
 
 /** The lower half of a goal card: progress bar and the collapsible sub-task list. */
 export function GoalProgress({ goalId, title, checkedOff, subtasks }: { goalId: number; title: string; checkedOff: boolean; subtasks: Subtask[] }) {
   const [open, setOpen] = useState(false);
-  const [, start] = useTransition();
+  const [, start] = useSave();
   const [items, applyItem] = useOptimistic(subtasks, (current, change: { id: number; isDone: boolean }) =>
     current.map((s) => (s.id === change.id ? { ...s, isDone: change.isDone } : s)),
   );
@@ -38,7 +39,7 @@ export function GoalProgress({ goalId, title, checkedOff, subtasks }: { goalId: 
               start(async () => {
                 applyChecked(!checked);
                 await setGoalDone(goalId, !checked);
-              })
+              }, { retry: true })
             }
           />
           <p className="muted min-w-0 flex-1">{checked ? "Checked off." : "Add sub-tasks to track progress, or check it off."}</p>
@@ -61,7 +62,7 @@ export function GoalProgress({ goalId, title, checkedOff, subtasks }: { goalId: 
                   start(async () => {
                     applyItem({ id: subtask.id, isDone });
                     await toggleSubtask(subtask.id, isDone);
-                  })
+                  }, { retry: true })
                 }
               />
             ))}
@@ -75,7 +76,7 @@ export function GoalProgress({ goalId, title, checkedOff, subtasks }: { goalId: 
 
 function SubtaskRow({ subtask, onToggle }: { subtask: Subtask; onToggle: (isDone: boolean) => void }) {
   const [editing, setEditing] = useState(false);
-  const [pending, start] = useTransition();
+  const [pending, start] = useSave();
 
   if (editing) {
     return (
@@ -91,7 +92,7 @@ function SubtaskRow({ subtask, onToggle }: { subtask: Subtask; onToggle: (isDone
       <button type="button" className="icon-btn" aria-label={`Rename ${subtask.title}`} onClick={() => setEditing(true)}>
         <Pencil className="size-4" />
       </button>
-      <button type="button" className="icon-btn" aria-label={`Delete ${subtask.title}`} disabled={pending} onClick={() => start(() => deleteSubtask(subtask.id))}>
+      <button type="button" className="icon-btn" aria-label={`Delete ${subtask.title}`} disabled={pending} onClick={() => start(() => deleteSubtask(subtask.id), { retry: true })}>
         <Trash2 className="size-4" />
       </button>
     </li>
@@ -100,7 +101,7 @@ function SubtaskRow({ subtask, onToggle }: { subtask: Subtask; onToggle: (isDone
 
 function AddSubtask({ goalId }: { goalId: number }) {
   const [title, setTitle] = useState("");
-  const [pending, start] = useTransition();
+  const [pending, start] = useSave();
   return (
     <form
       className="flex gap-2"
