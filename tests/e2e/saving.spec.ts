@@ -33,7 +33,7 @@ test("a failed add keeps the text", async ({ page, context }) => {
 
 test("an ended session leads to the login page", async ({ page, context }) => {
   await page.goto("/");
-  await context.clearCookies({ name: "planner_session" });
+  await context.clearCookies({ name: "better-auth.session_token" });
   await page.getByRole("checkbox", { name: "Radio" }).click();
   await expect(page).toHaveURL(/login/);
 });

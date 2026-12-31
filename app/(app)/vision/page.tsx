@@ -1,19 +1,20 @@
 import { desc } from "drizzle-orm";
 import { PageHeader } from "@/components/page-header";
 import { Records } from "@/components/records";
-import { getDb } from "@/db";
 import { getOptions } from "@/db/options";
-import { visionItems } from "@/db/schema";
+import { asUser } from "@/db/planner";
+import { visionItems } from "@/db/planner-schema";
 
-export const metadata = { title: "Vision board · 2027 Life Planner" };
+export const metadata = { title: "Vision board · Life Planner" };
 
 export default async function VisionPage() {
-  const db = await getDb();
-  const rows = await db.select().from(visionItems).orderBy(desc(visionItems.id));
+  const [rows, options] = await asUser((scope) =>
+    Promise.all([scope.tx.select().from(visionItems).where(scope.mine(visionItems)).orderBy(desc(visionItems.id)), getOptions(scope)]),
+  );
   return (
     <>
       <PageHeader title="Vision board" subtitle="The life you are building" />
-      <Records resource="visionItems" options={await getOptions()} rows={rows} layout="tiles" empty="Pin your first dream." />
+      <Records resource="visionItems" options={options} rows={rows} layout="tiles" empty="Pin your first dream." />
     </>
   );
 }

@@ -1,9 +1,9 @@
 import { sql } from "drizzle-orm";
 import { afterAll, beforeEach, expect, it } from "vitest";
-import { connect } from "@/db/connect";
+import { openEmbedded } from "@/db/multi-user";
 import { checkLabel, readLabel, writeLabel } from "@/db/environment";
 
-const { db } = await connect();
+const { admin: db } = await openEmbedded("memory://");
 // Embedded or a local server: the name differs, and a server needs its label back afterwards.
 const { rows } = (await db.execute(sql`select current_database() as name`)) as unknown as { rows: { name: string }[] };
 const name = rows[0].name;

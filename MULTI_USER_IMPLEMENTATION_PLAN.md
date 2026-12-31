@@ -1,7 +1,7 @@
 # Multi-user implementation plan
 
-Status on 2026-12-31: direction approved with revisions, which are included here. **Phase 0 is implemented on `feature/phase-0-database-safety` and awaits review.
-Phase 1 has not started and needs separate approval.** Nothing here has been applied to production.
+Status on 2027-01-01: direction approved with revisions, which are included here. **Phase 0 is merged into `main` (pull request #6).
+Phase 1 is done locally. Phase 2 needs separate approval.** Nothing here has been applied to production.
 
 ## Decisions
 
@@ -37,7 +37,7 @@ Phase 1 has not started and needs separate approval.** Nothing here has been app
 A mistake in one layer must not expose data, because the next one still holds.
 
 1. **Session:** `requireUser()` checks the session in the database once per request. Every page and action calls it. `proxy.ts` only redirects quickly and is never the security check. Cookie caching stays off, so a disabled account stops at once.
-2. **Scoped queries:** `db/scoped/*` is the only code that may touch planner tables. The user comes from `requireUser()`, never from the browser. A lint rule blocks other imports. Someone else's id behaves like a missing record.
+2. **Scoped queries:** `asUser()` in `db/planner.ts` is the only way to planner tables. The user comes from `requireUser()`, never from the browser. A lint rule blocks other imports. Someone else's id behaves like a missing record.
 3. **RLS:** PostgreSQL itself hides and refuses other users' rows.
 4. **Constraints:** combined foreign keys such as `(user_id, goal_id)`, and unique rules per user.
 5. **Tests:** automated cross-user tests using the real runtime role.
@@ -49,7 +49,9 @@ A mistake in one layer must not expose data, because the next one still holds.
 - **`planner_app` (runtime):** reads and writes planner tables, and nothing else. Not an owner, superuser or `BYPASSRLS` role, and a member of no other role. It cannot read sessions, sign-in accounts or invites.
 - **`planner_auth` (runtime):** used only by Better Auth and the admin page, through its own small connection pool. It reads and writes users, sessions, invites and feedback, and has no access to planner tables. Even a fault in the admin page therefore cannot show planner content.
 - Both runtime roles must be **created with SQL**. Neon documents that roles made in its Console or API join `neon_superuser`, which includes `BYPASSRLS`. SQL-created roles do not.
-- At startup, the app refuses to run if its role is a superuser, has `BYPASSRLS` or owns a planner table.
+- When it connects, the app refuses a role that is not the expected one, has administrator rights, belongs to another role, owns or can create anything, or can use a table it should not (`checkRole` in `db/multi-user.ts`).
+- `db/roles.sql` creates the four roles, without passwords, before the first migration. `drizzle-multi/0002_access.sql` holds the rights and policies. No database function runs with more rights than its caller.
+- The app cannot make an owner: it cannot change a role, and can only invite members. The one owner invite is made with `planner_migrator` at launch.
 
 ### How RLS gets the user
 
@@ -57,15 +59,16 @@ A mistake in one layer must not expose data, because the next one still holds.
 - Each planner table has `ENABLE` and `FORCE ROW LEVEL SECURITY`, and separate policies for `SELECT`, `INSERT`, `UPDATE` and `DELETE`. `USING` limits which rows can be seen or changed, and `WITH CHECK` stops a row being created for, or handed to, someone else. An unset or empty value matches no rows, so a forgotten context fails closed.
 - `FORCE` also applies to the owner of the tables. Backups, and any later migration that changes rows, need a path that is allowed to bypass it. Confirm on a Neon development branch which role has that right; `pg_dump` stops with an error instead of silently leaving rows out.
 - If Neon's pooler, the driver or Better Auth turns out not to fit this pattern, work stops and the alternatives are presented first. No workaround is built without approval.
-- Cost: a page's queries share one connection and add a few round trips. Measure this in Phase 1 against the P0 figures.
-- The embedded local database runs as a superuser, which ignores RLS. `withUser` therefore switches to `planner_app` there, and the RLS tests also run on a real PostgreSQL server.
+- **Proven locally** in `tests/multi` against the real tables: isolation holds through PgBouncer in transaction mode, with shared connections, failed, cancelled and abandoned transactions. `npm run test:server` runs this on a throwaway server.
+- Cost: three extra round trips per page or action. One `withUser` per page and the driver's optional `pipeline` setting keep an 8-query page near 30 ms instead of 100 ms at a simulated 5 ms round trip. Security never depends on it: the same tests pass with it off. Check again on Neon.
+- The embedded local database has one all-powerful user, so each query there switches to the restricted role first. The same tests also run on a real PostgreSQL server, where the roles log in themselves.
 
 ## Ownership matrix
 
 - **Owned directly (`user_id` required):** tasks, habits, journal, goals, content, transactions, health logs, reviews, events, month plans, vision items, dropdown options, points.
 - **Owned through a parent, and also carrying `user_id`:** habit logs (habit) and goal sub-tasks (goal).
 - **New, one row per user:** preferences (name, theme, currency, time zone, active year, "hide completed", onboarding done).
-- **New, one row per user and year:** planning years (year and word of the year). Goals gain a year; reviews and month plans already contain it. No screen or rule may assume a fixed year.
+- **New, one row per user and year:** planning years (year and word of the year). Goals gain a year, which must be one of that user's planning years; reviews and month plans already contain it. No screen or rule may assume a fixed year.
 - **Sign-in tables (`planner_auth` only):** user, session, account, verification, rate limit, invites.
 - **Feedback:** written by its author, read by the admin.
 - **Calculated, never stored:** levels, streaks and goal progress.
@@ -84,7 +87,7 @@ A mistake in one layer must not expose data, because the next one still holds.
 - The admin adds an address and sends the ordinary link personally. Each invite has its own expiry date (14 days unless changed) and can be revoked.
 - **The database enforces the rule.** A trigger on inserting a user requires a verified address with an open invite, and marks the invite as used in the same statement. Creating the account and using the invite therefore succeed or fail together, two simultaneous attempts cannot both win, and no sign-up endpoint can go around it.
 - Better Auth's checks (`validateUserInfo` and the user creation hook) run first, for a friendly message. They are not relied on for safety: the library's transactions are off by default and its documentation does not fully describe hook timing. We turn transactions on. If a sign-in is interrupted, repeating it must finish it; this is tested.
-- Email and password endpoints stay off, unused paths are disabled, automatic account linking is off, and no admin or organization plugin is used (the admin plugin can sign in as other users).
+- Email and password endpoints stay off, only three addresses are open (start sign-in, Google's callback, sign-out), automatic account linking is off, and no admin or organization plugin is used (the admin plugin can sign in as other users).
 - Every refusal shows the same message, "This planner is invite-only", whether or not the address is known.
 - **Sole owner:** the database refuses to delete, disable or demote the last active owner.
 
@@ -95,6 +98,7 @@ A mistake in one layer must not expose data, because the next one still holds.
 - **Export:** one JSON file with everything the person owns, including soft-deleted records still held. A test fails if a new table is missing from it.
 - **Deletion:** needs a recent Google sign-in and a typed confirmation, then removes everything in one transaction.
 - **Sessions:** 30 days, visible and revocable by the user. Signing out reloads the page fully.
+- **Not stored:** Google's tokens and the IP address of a session. Rate limiting keeps addresses in its own table; the database clears them a day after their last use.
 - **Logs:** ids and error types only. No titles, notes, amounts or addresses in logs, URLs or error reports. Database error messages can contain values, so they are not logged as they are.
 - **Vision images:** only `https` addresses, no referrer (already in place), and a short note that the image site sees the viewer's IP address. The server does not fetch images itself, because that would let users make it contact internal addresses.
 - **Caching:** signed-in responses are `private, no-store`, and user data is never put in a shared cache.
@@ -117,8 +121,9 @@ A mistake in one layer must not expose data, because the next one still holds.
 ## New database
 
 - **A separate, empty Neon project**, not a branch of the current one. A normal Neon branch starts as a copy of its parent's data and roles. A new project has its own address and passwords, so the old app and all its deployments cannot reach it. Neon Free allows 100 projects.
-- **A fresh first migration** replaces the four existing ones on the multi-user branch. `user_id` is required from the start, with per-user unique rules, combined foreign keys, points keyed by user and source, and RLS on and forced.
-- The production migration command already refuses a database with a different migration history, so it cannot change the old database by mistake.
+- **A fresh set of migrations** in `drizzle-multi/`, for an empty database. `user_id` is required from the start, with per-user unique rules, combined foreign keys, and points keyed by user and source. It includes the rights and row-level security, so they are in place before any data exists.
+- **Rules in the database itself:** an invite is needed and used up when an account is created; there is one owner, who cannot be deleted, disabled or demoted; disabling an account ends its sessions; one open priority per user.
+- The production migration command refuses a database with a different migration history. It works with `drizzle-multi/` since step 6, so it cannot change the old database.
 - The local embedded database moves to a new folder in `.data/`. The old folder is left alone.
 - No scripts are written to copy, assign, compare or reconcile old records.
 
@@ -127,7 +132,7 @@ A mistake in one layer must not expose data, because the next one still holds.
 Each step needs approval. Until step 4, the current app keeps running on its own database.
 
 1. **Create** the Neon project, its label, the first migration and the roles. Check on the real server that the runtime roles cannot bypass RLS.
-2. **Set Vercel's Production settings:** the new runtime addresses, a new `AUTH_SECRET` and the Google sign-in keys. Remove `DATABASE_URL` and `APP_PASSWORD`. The new app uses new variable names, so it cannot start on the old database.
+2. **Set Vercel's Production settings:** the new runtime addresses, `BETTER_AUTH_URL`, a new `BETTER_AUTH_SECRET` and the Google sign-in keys. Remove `DATABASE_URL` and `APP_PASSWORD`. The new app uses new variable names, so it cannot start on the old database.
 3. **Create the owner invite** with a command into which the owner types their address.
 4. **Deploy.** The owner signs in, completes onboarding and uses the app for a few days.
 5. **Restore a backup** once, then open invitations when every acceptance criterion passes.
@@ -162,14 +167,14 @@ Each phase has its own branch and pull request, and stops for approval.
 
 Local databases only. Every step ends with all tests passing.
 
-1. **Check the pattern first.** On a local PostgreSQL server behind PgBouncer in transaction mode, prove RLS with `withUser`, including rollbacks and cancelled queries. Stop here if it does not hold. A Neon development branch needs separate approval.
-2. **Install Better Auth** at the newest patched stable version, after listing the exact packages for approval.
-3. **New schema** as one fresh first migration, on empty local databases.
-4. **Roles and policies**, with a startup check of the runtime role.
-5. **Google sign-in, sessions and `requireUser()`** replace the PIN on the multi-user branch. `main` keeps the PIN and stays deployable until launch.
-6. **Scoped queries, one area at a time:** tasks and habits, points, goals, money, health, content, calendar and reviews, vision, settings. Isolation tests come with each.
-7. **Per-user name, theme, currency, time zone and year**, replacing the fixed ones.
-8. **Measure** page speed against P0, then review.
+1. **Check the pattern first.** Done locally on 2026-12-31: it holds. The proof of concept has since become `db/with-user.ts` and `tests/multi`. Neon itself still needs checking, with separate approval.
+2. **Install Better Auth.** Done on 2026-12-31: `better-auth` 1.7.32, pinned, no plugins. Configuration in `lib/better-auth.ts`, tables described in `db/auth-schema.ts`, connected in step 5.
+3. **New schema.** Done on 2026-12-31, on empty local databases only: `db/planner-schema.ts`, `db/auth-schema.ts` and `drizzle-multi/`. The old schema and `drizzle/` were removed in step 6.
+4. **Roles and policies**, with a startup check of the runtime role. Done on 2026-12-31, on local databases only.
+5. **Google sign-in, sessions and `requireUser()`** replace the PIN on the multi-user branch. Done on 2026-12-31 with a simulated Google. `main` keeps the PIN and stays deployable until launch.
+6. **Scoped queries.** Done on 2027-01-01, on local databases only. Every page and action uses `asUser()`; an account gets its preferences, planning year and dropdown lists on first use. The old schema, `getDb()`, the welcome page and the test bypass are gone. The app does not read `DATABASE_URL`, and a Vercel build stops while the old settings are present. Two-user tests cover every page and action, with and without row-level security. A backup by `planner_maintenance` was restored and accepted by the migration command on a local PostgreSQL 18. Known: without pipelining, `pg` 8 warns once that queries sent together will need another way in `pg` 9; check this before that upgrade.
+7. **Per-user name, theme, currency, time zone, year and word.** Done on 2027-01-01, together with "hide completed". `asUser()` reads them with each page, and "today" follows the chosen time zone. The account's theme is applied before the first paint. Goals are shown for the active year.
+8. **Measure** page speed against P0. Done on 2027-01-01; figures in `IMPROVEMENT_PLAN.md`. Loading in the browser is unchanged. The server takes about 20 ms longer per page, plus 6 more round trips to the database, so the app must run in the database's region.
 
 Needed from the owner before step 5: a Google Cloud OAuth client for local use, entered in `.env` and not sent in chat.
 
@@ -204,7 +209,7 @@ One short, skippable page: preferred name, planning year, word of the year, time
 ## Acceptance criteria before the first invitation
 
 - All tests above pass on a real PostgreSQL server with the runtime roles.
-- No query on planner tables exists outside `db/scoped`.
+- No query on planner tables exists outside `asUser()`.
 - The runtime roles own nothing and cannot bypass RLS, checked on production itself.
 - An uninvited person cannot create an account through any endpoint.
 - Old deployments, the PIN and the old database password give no access to the new database.
@@ -220,7 +225,7 @@ One short, skippable page: preferred name, planning year, word of the year, time
 - Which Vercel environments have the production `DATABASE_URL`, so that previews can be kept away from it.
 - Which Neon role may bypass RLS for dumps.
 - Whether Google shows a warning screen to new users.
-- Better Auth on this exact Next.js version: requirements match, but it is not installed.
+- Real Google sign-in. Tests use a stand-in for Google's reply.
 
 ## Sources
 

@@ -3,8 +3,9 @@
 import { Moon, Sun } from "lucide-react";
 import { usePathname } from "next/navigation";
 import { useSyncExternalStore } from "react";
+import { setTheme } from "@/app/actions";
 import { applyTheme, readTheme, THEMES, type Theme } from "./theme-script";
-
+import { useSave } from "./use-save";
 
 const listeners = new Set<() => void>();
 const subscribe = (listener: () => void) => {
@@ -20,7 +21,15 @@ const subscribe = (listener: () => void) => {
 
 const ICONS = { light: Sun, dark: Moon };
 
-export function ThemeToggle() {
+function choose(theme: Theme) {
+  localStorage.setItem("theme", theme);
+  applyTheme(theme);
+  listeners.forEach((l) => l());
+}
+
+/** `account`: also saves the choice for the signed-in person's other devices. */
+export function ThemeToggle({ account = false }: { account?: boolean }) {
+  const [, start] = useSave();
   const theme = useSyncExternalStore<Theme>(subscribe, readTheme, () => "auto");
 
   return (
@@ -35,9 +44,17 @@ export function ThemeToggle() {
             aria-label={`${option} theme`}
             title={`${option} theme`}
             onClick={() => {
-              localStorage.setItem("theme", option);
-              applyTheme(option);
-              listeners.forEach((l) => l());
+              const before = theme;
+              choose(option);
+              if (!account) return;
+              start(async () => {
+                try {
+                  await setTheme(option);
+                } catch (error) {
+                  choose(before);
+                  throw error;
+                }
+              });
             }}
             className="inline-flex h-8 min-w-9 cursor-pointer items-center justify-center rounded-full px-2 text-xs font-semibold capitalize aria-pressed:bg-moss aria-pressed:text-white dark:aria-pressed:bg-moss-600"
           >
@@ -54,7 +71,7 @@ export function HeaderThemeToggle() {
   if (usePathname() === "/") return null;
   return (
     <div className="absolute top-[max(1rem,env(safe-area-inset-top))] right-4 z-10 sm:right-6">
-      <ThemeToggle />
+      <ThemeToggle account />
     </div>
   );
 }

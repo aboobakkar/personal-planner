@@ -42,6 +42,29 @@ median of 5 loads (3 for the "after" rows). "Tick" is the slowest event while ti
 Reading: P0 did not make loading faster, and pages are 17 to 30 KB larger. The layout shift on Journey is gone. LCP and tick
 differences are within the noise of 3 runs. Client JavaScript for all routes: 244 KB before, 251 KB after (gzipped).
 
+### Phase 1 against P0
+
+Measured on 2027-01-01, on one machine: `main` and the multi-user version, both production builds on the same local PostgreSQL 18, with the
+same data (400 tasks, 900 point entries, 300 transactions; the new version also holds 19 other people's). Requests alternate between the two.
+
+| Median | P0 | Phase 1 |
+| --- | --- | --- |
+| Server, all 11 pages, database beside the app | 43 ms | 64 ms |
+| Server, all 11 pages, database 5 ms away | 46 ms | 112 ms (99 ms with pipelining) |
+| LCP, Today 390 / 1440px | 996 / 1048 ms | 980 / 1056 ms |
+| LCP, Journey 390 / 1440px | 1024 / 1064 ms | 1020 / 1120 ms |
+| Tick saved, Today 390 / 1440px | 543 / 533 ms | 510 / 551 ms |
+| Transfer, Today 390px | 367 KB | 370 KB |
+| Client JavaScript, all routes, gzipped | 254 KB | 256 KB |
+
+15 rounds for the server; 5 loads for the browser, with a 4x CPU slowdown, 150 ms latency and 1.6 Mbit/s. These browser figures are not
+comparable with the table above, which used an embedded database.
+
+Reading: what a person sees is unchanged, within the noise. The server does more: two queries for the session, then a transaction that sets
+the user and reads their settings. That is 7 round trips in a row where P0 needed 1, so distance to the database now matters. Keep the
+app in the database's region, and turn on `PLANNER_DB_PIPELINE` once it has been checked on Neon. 60 overlapping requests from 20 people
+all succeeded.
+
 ## What changed in P0
 
 | Step | Finding | Change | Main files |
@@ -67,8 +90,16 @@ input and checkbox borders at least 3.2:1. This does not cover text placed direc
 
 1. [x] P0 final check. Found: local runs and migrations could reach production. Fixed in step 2a.
 2. [x] P0 pull request (#5), merged and live.
-   - [ ] 2a. Phase 0, database safety: implemented on `feature/phase-0-database-safety`, awaiting review.
+   - [x] 2a. Phase 0, database safety: merged (#6).
 3. [ ] Multi-user foundation: sign-in, database roles, row-level security, scoped queries (Phase 1).
+   - [x] Step 1, row-level security proof of concept on local servers; now part of `tests/multi`.
+   - [x] Step 2, Better Auth 1.7.32 installed and configured, not connected to the app.
+   - [x] Step 3, new multi-user schema and its own migrations in `drizzle-multi/`, beside the current ones.
+   - [x] Step 4, database roles and row-level security, on local databases.
+   - [x] Step 5, Google sign-in, sessions and `requireUser()`.
+   - [x] Step 6, every page and action limited to the signed-in user; old database code removed.
+   - [x] Step 7, per-user name, theme, currency, time zone and year.
+   - [x] Step 8, page speed measured against P0 (see "Performance").
 4. [ ] Security tests on real PostgreSQL, and one backup and restore rehearsal (Phase 2).
 5. [ ] Onboarding and invite-only beta, then launch on the new database (Phases 3 and 4).
 6. [ ] P1: goal priority, money categories, budgets and the rest (Phase 5).
@@ -77,7 +108,7 @@ input and checkbox borders at least 3.2:1. This does not cover text placed direc
 Every step needs approval before it starts. Rules for all later migrations, P1 and P2:
 
 - Every new planner table has `user_id`, per-user unique rules, combined foreign keys to its parent, and row-level security.
-- Every new query lives in `db/scoped` and every new action is covered by the two-user tests.
+- Every new query runs in `asUser()` with `mine(...)`, and every new page and action is covered by the two-user tests.
 - New tables are added to the export, and account deletion is tested with them.
 - No fixed year, currency, name or time zone.
 - After launch, migrations work with the version that is live while they run.
@@ -87,6 +118,8 @@ twice. Drawing it once is an optional P1 task.
 
 ## Known limits
 
+- Better Auth skips its origin and redirect checks when a variable named `TEST` is set. `lib/better-auth.ts` turns them on explicitly; keep that.
+- Kysely, which comes with Better Auth, needs Node 22 or newer. Check that Vercel uses it.
 - `N` is a single-letter shortcut that cannot be switched off yet, which WCAG 2.1.4 asks for. Add the switch with Settings in P1.
 - The policy blocks the Vercel toolbar on preview deployments.
 

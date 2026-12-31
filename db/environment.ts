@@ -66,14 +66,16 @@ export function parseTarget(url: string, name = "The connection string") {
   };
 }
 
-const HELP = 'To work locally without a hosted database, leave DATABASE_URL and DATABASE_URL_UNPOOLED empty. See "Databases" in README.md.';
+const HELP = 'To work locally without a hosted database, leave PLANNER_DATABASE_URL and AUTH_DATABASE_URL empty. See "Databases" in README.md.';
 
-/** Both app variables must lead to the same database: a migration must never go somewhere the app does not. */
+/** Both roles of the app must reach the same database: an account in one and its data in another would never meet. */
 export function checkPair(env: Env) {
-  if (!env.DATABASE_URL || !env.DATABASE_URL_UNPOOLED) return;
-  const [a, b] = [parseTarget(env.DATABASE_URL, "DATABASE_URL"), parseTarget(env.DATABASE_URL_UNPOOLED, "DATABASE_URL_UNPOOLED")];
+  const { PLANNER_DATABASE_URL: planner, AUTH_DATABASE_URL: auth } = env;
+  if (Boolean(planner) !== Boolean(auth)) throw new DatabaseSafetyError("Set both PLANNER_DATABASE_URL and AUTH_DATABASE_URL, or neither.");
+  if (!planner || !auth) return;
+  const [a, b] = [parseTarget(planner, "PLANNER_DATABASE_URL"), parseTarget(auth, "AUTH_DATABASE_URL")];
   if (a.server !== b.server || a.port !== b.port || a.database !== b.database) {
-    throw new DatabaseSafetyError("DATABASE_URL and DATABASE_URL_UNPOOLED lead to different databases.");
+    throw new DatabaseSafetyError("PLANNER_DATABASE_URL and AUTH_DATABASE_URL lead to different databases.");
   }
 }
 

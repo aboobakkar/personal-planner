@@ -1,34 +1,33 @@
-import { and, desc, eq, gte, lt, sql } from "drizzle-orm";
+import { desc, eq, gte, isNull, lt, sql } from "drizzle-orm";
 import { MonthSwitcher } from "@/components/month-switcher";
 import { PageHeader } from "@/components/page-header";
 import { RecordForm } from "@/components/record-form";
 import { Records } from "@/components/records";
-import { getDb } from "@/db";
-import { pointEvents, reviews, tasks } from "@/db/schema";
-import { getToday } from "@/lib/config";
+import { asUser } from "@/db/planner";
+import { pointEvents, reviews, tasks } from "@/db/planner-schema";
 import { addMonths, isMonth, monthName } from "@/lib/dates";
 
-export const metadata = { title: "Reset · 2027 Life Planner" };
+export const metadata = { title: "Reset · Life Planner" };
 
 export default async function ResetPage({ searchParams }: { searchParams: Promise<{ month?: string }> }) {
   const params = await searchParams;
-  const today = await getToday();
-  const fallback = Number(today.slice(8)) <= 7 ? addMonths(today.slice(0, 7), -1) : today.slice(0, 7);
-  const month = isMonth(params.month) ? params.month : fallback;
-  const [from, to] = [`${month}-01`, `${addMonths(month, 1)}-01`];
-
-  const db = await getDb();
-  const [all, [doneTasks], [earned]] = await Promise.all([
-    db.select().from(reviews).orderBy(desc(reviews.month)),
-    db
-      .select({ n: sql<number>`count(*)::int` })
-      .from(tasks)
-      .where(and(eq(tasks.done, true), gte(tasks.doneDate, from), lt(tasks.doneDate, to))),
-    db
-      .select({ n: sql<number>`coalesce(sum(${pointEvents.points}), 0)::int` })
-      .from(pointEvents)
-      .where(and(gte(pointEvents.date, from), lt(pointEvents.date, to))),
-  ]);
+  const [month, all, [doneTasks], [earned]] = await asUser(({ tx, mine, profile: { today } }) => {
+    const fallback = Number(today.slice(8)) <= 7 ? addMonths(today.slice(0, 7), -1) : today.slice(0, 7);
+    const month = isMonth(params.month) ? params.month : fallback;
+    const [from, to] = [`${month}-01`, `${addMonths(month, 1)}-01`];
+    return Promise.all([
+      month,
+      tx.select().from(reviews).where(mine(reviews)).orderBy(desc(reviews.month)),
+      tx
+        .select({ n: sql<number>`count(*)::int` })
+        .from(tasks)
+        .where(mine(tasks, isNull(tasks.deletedAt), eq(tasks.done, true), gte(tasks.doneDate, from), lt(tasks.doneDate, to))),
+      tx
+        .select({ n: sql<number>`coalesce(sum(${pointEvents.points}), 0)::int` })
+        .from(pointEvents)
+        .where(mine(pointEvents, gte(pointEvents.date, from), lt(pointEvents.date, to))),
+    ]);
+  });
   const current = all.find((r) => r.month === month);
   const others = all.filter((r) => r.month !== month);
 

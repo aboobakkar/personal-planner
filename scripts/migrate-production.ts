@@ -2,10 +2,10 @@
 import { readFileSync } from "node:fs";
 import { sql } from "drizzle-orm";
 import { readMigrationFiles } from "drizzle-orm/migrator";
-import journal from "../drizzle/meta/_journal.json";
-import { connect, migrationsFolder, seed, type Database } from "../db/connect";
+import journal from "../drizzle-multi/meta/_journal.json";
+import { connect, migrationsFolder, openServer, type Database } from "../db/connect";
 import { DatabaseSafetyError, parseTarget, readLabel } from "../db/environment";
-import { compareBackup, parseReceipt, receiptPath, sha256, takeInventory, type Inventory } from "./backup";
+import { compareBackup, parseReceipt, receiptPath, sha256, takeInventory } from "./backup";
 import { checkBranch, productionUrl } from "./production";
 import { confirmTyped, fail } from "./prompt";
 
@@ -13,7 +13,7 @@ import { confirmTyped, fail } from "./prompt";
 function pendingMigrations(applied: string[]) {
   const files = readMigrationFiles({ migrationsFolder });
   if (applied.length > files.length || applied.some((hash, i) => hash !== files[i].hash)) {
-    throw new DatabaseSafetyError("The migrations recorded in this database do not match the ones in drizzle/. Stop and find out why.");
+    throw new DatabaseSafetyError("The migrations recorded in this database do not match the ones in drizzle-multi/. Stop and find out why.");
   }
   return journal.entries.slice(applied.length).map((entry) => entry.tag);
 }
@@ -26,8 +26,27 @@ async function checkRole(db: Database) {
   if (rows.length > 0) throw new DatabaseSafetyError(`This role does not own: ${rows.map((row) => row.name).join(", ")}. Use the migration role.`);
 }
 
-async function checkBackup(live: Inventory) {
-  if (Object.keys(live.counts).length === 0) return "not needed, the database is empty";
+/** Row-level security hides every planner row from the migration role, so the rows are counted by the role that makes backups. */
+async function countAsBackupRole(target: ReturnType<typeof parseTarget>) {
+  const url = process.env.PRODUCTION_BACKUP_URL;
+  if (!url) throw new DatabaseSafetyError("Set PRODUCTION_BACKUP_URL to the direct address of planner_maintenance, the role that makes backups.");
+  const backup = parseTarget(url, "PRODUCTION_BACKUP_URL");
+  if (backup.server !== target.server || backup.port !== target.port || backup.database !== target.database) {
+    throw new DatabaseSafetyError("PRODUCTION_BACKUP_URL and PRODUCTION_MIGRATION_URL lead to different databases.");
+  }
+  const { db, close } = await openServer(url, { environment: "production", max: 1 });
+  try {
+    const { rows } = (await db.execute(sql`select 1 from pg_roles where rolname = current_user and (rolbypassrls or rolsuper)`)) as unknown as { rows: unknown[] };
+    if (rows.length === 0) throw new DatabaseSafetyError("The role of PRODUCTION_BACKUP_URL cannot see every row. Use planner_maintenance.");
+    return await takeInventory(db);
+  } finally {
+    await close();
+  }
+}
+
+async function checkBackup(empty: boolean, target: ReturnType<typeof parseTarget>) {
+  if (empty) return "not needed, the database is empty";
+  const live = await countAsBackupRole(target);
   const i = process.argv.indexOf("--backup");
   const dump = i > 0 ? process.argv[i + 1] : undefined;
   if (!dump) throw new DatabaseSafetyError('Add --backup <file>, a dump checked with "npm run db:verify-backup".');
@@ -56,7 +75,7 @@ async function main() {
     console.log(`Host      ${target.host}\nBranch    ${branch ?? "not a Neon server"}\nDatabase  ${target.database}\nRole      ${target.user}\nPending   ${pending.join(", ") || "none"}`);
     if (pending.length === 0) return;
     if (!process.argv.includes("--apply")) return console.log("Nothing was changed. Add --apply --backup <file> to run these.");
-    console.log(`Backup    ${await checkBackup(live)}`);
+    console.log(`Backup    ${await checkBackup(Object.keys(live.counts).length === 0, target)}`);
     await confirmTyped("This changes PRODUCTION.", `migrate ${branch ?? target.host} ${target.database}`);
     try {
       await migrate();
@@ -67,8 +86,6 @@ async function main() {
     }
     const left = pendingMigrations((await takeInventory(db)).migrations);
     if (left.length > 0) throw new Error(`FAILED. Still pending: ${left.join(", ")}`);
-    // A new, empty database gets the starter habits; an existing one is left as it is.
-    if (pending.length === journal.entries.length) await seed(db);
     console.log(`Succeeded: ${pending.join(", ")}.`);
   } finally {
     await close();

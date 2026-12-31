@@ -6,8 +6,8 @@ import { spawnSync } from "node:child_process";
 import { writeFileSync } from "node:fs";
 import { drizzle } from "drizzle-orm/node-postgres";
 import { Pool } from "pg";
-import * as schema from "../db/schema";
 import { DatabaseSafetyError, parseTarget } from "../db/environment";
+import { rolesSql } from "../db/multi-user";
 import { receiptPath, sha256, takeInventory, type Receipt } from "./backup";
 import { fail } from "./prompt";
 
@@ -32,9 +32,10 @@ async function main() {
 
   const pool = new Pool({ connectionString: url, max: 1 });
   try {
-    const db = drizzle(pool, { schema });
+    const db = drizzle(pool);
     const before = await takeInventory(db);
     if (Object.keys(before.counts).length > 0 || before.migrations.length > 0) throw new DatabaseSafetyError("The database at RESTORE_CHECK_URL is not empty.");
+    await pool.query(rolesSql()); // the dump's access rules name these roles
     const password = decodeURIComponent(new URL(url).password);
     pgRestore(["--no-owner", "--no-privileges", "--exit-on-error", "--single-transaction", "--host", target.host.replace(/[[\]]/g, ""), "--port", target.port, "--username", target.user, "--dbname", target.database, dump], { PGPASSWORD: password });
     const inventory = await takeInventory(db);

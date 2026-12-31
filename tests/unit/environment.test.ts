@@ -1,8 +1,9 @@
-import { mkdtempSync, readFileSync, writeFileSync } from "node:fs";
+import { mkdtempSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { describe, expect, it } from "vitest";
 import { appEnvironment, checkAddress, checkPair, parseTarget } from "@/db/environment";
+import { connectMultiUser } from "@/db/multi-user";
 import { productionUrl } from "@/scripts/production";
 
 const PROD = "postgresql://owner:s3cret@ep-live-1.ap-southeast-1.aws.neon.tech/neondb?sslmode=require";
@@ -66,10 +67,24 @@ describe("access from outside production", () => {
   it("does not let a listed host cover for the Neon production branch", () => {
     expect(() => checkAddress(DEV, "development", { ...allowDev, NEON_BRANCH: "production" })).toThrow("NEON_BRANCH");
   });
-  it("refuses when the direct address belongs to another database", () => {
-    expect(() => checkAddress(DEV, "development", { ...allowDev, DATABASE_URL: DEV, DATABASE_URL_UNPOOLED: PROD })).toThrow("different databases");
-    expect(() => checkPair({ DATABASE_URL: PROD_POOLED, DATABASE_URL_UNPOOLED: PROD })).not.toThrow();
-    expect(() => checkPair({ DATABASE_URL: PROD, DATABASE_URL_UNPOOLED: PROD.replace("/neondb", "/other") })).toThrow();
+  it("refuses when the app's two roles would reach different databases", () => {
+    expect(() => checkPair({ PLANNER_DATABASE_URL: DEV, AUTH_DATABASE_URL: PROD })).toThrow("different databases");
+    expect(() => checkPair({ PLANNER_DATABASE_URL: PROD, AUTH_DATABASE_URL: PROD.replace("/neondb", "/other") })).toThrow("different databases");
+    expect(() => checkPair({ PLANNER_DATABASE_URL: PROD_POOLED, AUTH_DATABASE_URL: PROD })).not.toThrow();
+    expect(() => checkPair({ AUTH_DATABASE_URL: PROD })).toThrow("Set both");
+  });
+});
+
+describe("the earlier app's database", () => {
+  it("is not known to any code: only the build check names its settings, to refuse them", () => {
+    const files = ["app", "components", "db", "lib", "scripts"].flatMap((dir) => readdirSync(dir, { recursive: true, encoding: "utf8" }).map((file) => path.join(dir, file)));
+    const code = [...files, "proxy.ts", "next.config.ts"].filter((file) => /\.tsx?$/.test(file));
+    expect(code.length).toBeGreaterThan(60);
+    const old = /(?<![A-Z_])(DATABASE_URL|APP_PASSWORD|AUTH_SECRET|PLANNER_UNSCOPED_TEST)|db\/schema"|planner_session/;
+    expect(code.filter((file) => old.test(readFileSync(file, "utf8")))).toEqual(["scripts/check-db.ts"]);
+  });
+  it("is never a fallback", async () => {
+    await expect(connectMultiUser({ VERCEL: "1", VERCEL_ENV: "production", DATABASE_URL: PROD, DATABASE_URL_UNPOOLED: PROD })).rejects.toThrow("not set");
   });
 });
 

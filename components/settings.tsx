@@ -1,10 +1,12 @@
 "use client";
 
 import { Pencil, Plus, Trash2 } from "lucide-react";
-import { useState } from "react";
-import { addOption, deleteOption, renameOption, setName, setWord } from "@/app/actions";
+import { useOptimistic, useState, useSyncExternalStore } from "react";
+import { addOption, deleteOption, renameOption, setCurrency, setName, setTimeZone, setWord, setYear } from "@/app/actions";
+import { CURRENCIES } from "@/lib/money";
 import { OPTION_GROUPS, type OptionGroup } from "@/lib/options";
 import { InlineEdit } from "./controls";
+import { Select, type SelectOption } from "./ui/select";
 import { useSave } from "./use-save";
 
 type Option = { id: number; label: string };
@@ -87,13 +89,62 @@ function OptionRow({ option, onError }: { option: Option; onError: (message: str
   );
 }
 
-export function Preferences({ name, word, year }: { name: string; word: string; year: number }) {
+const DEVICE = "device";
+const currencies = Object.entries(CURRENCIES).map(([value, name]) => ({ value, label: `${value} · ${name}` }));
+
+// The list of time zones is the browser's own, so it is only known after the page has loaded.
+let zones: string[] | undefined;
+const readZones = () => (zones ??= Intl.supportedValuesOf("timeZone"));
+const noZones: string[] = [];
+const never = () => () => {};
+
+type Profile = { name: string; word: string; year: number; today: string; currency: string; timeZone: string | null };
+
+export function Preferences({ profile }: { profile: Profile }) {
+  const { name, word, year, currency, timeZone } = profile;
+  const known = useSyncExternalStore(never, readZones, () => noZones);
+  const thisYear = Number(profile.today.slice(0, 4));
+  const years = [...new Set([year, ...Array.from({ length: 5 }, (_, i) => thisYear - 1 + i)])].sort().map(String);
+  const zoneOptions = [
+    { value: DEVICE, label: "Same as this device" },
+    ...[...new Set([...(timeZone ? [timeZone] : []), ...known])].sort().map((value) => ({ value, label: value.replaceAll("_", " ") })),
+  ];
   return (
     <section className="card space-y-3" aria-label="Preferences">
       <h2 className="card-title">Preferences</h2>
       <Preference label="Display name" value={name} maxLength={40} onSave={setName} />
-      <Preference label={`Word for ${year}`} value={word} maxLength={30} onSave={setWord} />
+      <Preference key={year} label={`Word for ${year}`} value={word} maxLength={30} onSave={setWord} />
+      <Choice label="Planning year" value={String(year)} options={years} onSave={(value) => setYear(Number(value))} hint="Goals, month themes and the word belong to a year. Other years are kept." />
+      <Choice label="Currency" value={currency} options={currencies} onSave={setCurrency} hint="Changes how amounts are shown. Nothing is converted." />
+      <Choice label="Time zone" value={timeZone ?? DEVICE} options={zoneOptions} onSave={(value) => setTimeZone(value === DEVICE ? null : value)} hint="Decides when a new day starts." />
     </section>
+  );
+}
+
+/** Saves as soon as something is chosen. */
+function Choice({ label, value, options, hint, onSave }: { label: string; value: string; options: SelectOption[]; hint: string; onSave: (v: string) => Promise<void> }) {
+  const [shown, show] = useOptimistic(value);
+  const [, start] = useSave();
+  return (
+    <div>
+      <span className="mb-1 block text-xs font-medium text-slate-700 dark:text-slate-300">{label}</span>
+      <Select
+        aria-label={label}
+        options={options}
+        value={shown}
+        onValueChange={(next) => {
+          if (!next || next === shown) return;
+          start(
+            async () => {
+              show(next);
+              await onSave(next);
+            },
+            { retry: true },
+          );
+        }}
+      />
+      <p className="muted mt-1">{hint}</p>
+    </div>
   );
 }
 
