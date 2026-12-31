@@ -9,7 +9,7 @@ export async function getDb(): Promise<Database> {
   await connection();
   cache.plannerDb ??= (async () => {
     const { db, migrate } = await connect();
-    // The embedded database sets itself up; hosted databases use `npm run db:setup`.
+    // The embedded database sets itself up; a hosted one is never changed by the app.
     if (isEmbedded()) {
       await migrate();
       await seed(db);

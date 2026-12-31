@@ -14,11 +14,41 @@ npm run dev              # http://localhost:3000
 With `DATABASE_URL` empty, the app uses an embedded Postgres in `.data/` and creates the tables and
 starter habits on first use.
 
-When `DATABASE_URL` is set (as after `neon env pull`), **local runs use that database**. Run
-`npm run db:setup` after changing the schema. With the embedded database, stop the dev server before running it.
+## Databases
 
-Check which database `DATABASE_URL` in `.env` points at before you start: with the production branch there, local clicks change
-real data. A Neon development branch, or an empty value, avoids that.
+Local runs, tests and previews are kept away from production by two checks. Both must pass before anything else happens:
+
+1. **Address:** outside the live app, a hosted database is refused unless its host is in `NON_PRODUCTION_DB_HOSTS`. It is also
+   refused when `NEON_BRANCH` says production, or when the pooled and direct addresses lead to different databases.
+2. **Label:** the database itself says what it is for. One without a label counts as production.
+
+Only a production deployment on Vercel counts as the live app; `next start` on a laptop does not.
+
+| Command | What it does |
+| --- | --- |
+| `npm run db:check` | Checks the settings without connecting. Also runs before `npm run dev` and every Vercel build. |
+| `npm run db:setup` | Creates or updates tables in a development database. Refuses production. |
+| `npm run db:label -- development` | Labels a database (`development`, `preview` or `production`) after you type its name. |
+| `npm run db:migrate:production` | Lists pending production migrations. With `-- --apply`, runs them after you type a confirmation. |
+
+To use a Neon development branch, set both addresses and `NON_PRODUCTION_DB_HOSTS` in `.env`, then run `db:label` and `db:setup`.
+A new Neon branch may copy the "production" label from its parent. It is then refused until you label it again.
+`neon env pull` can write production addresses into `.env`; the checks refuse them. With the embedded database, stop the dev
+server before running `db:setup`.
+
+### Production migrations
+
+Builds never change a database. Deploy only code that works with both the old and the new tables, and migrate by hand:
+
+```bash
+read -rs PRODUCTION_MIGRATION_URL && export PRODUCTION_MIGRATION_URL   # paste the direct address; it is not shown
+npm run db:label -- production             # once per database
+npm run db:migrate:production              # shows what is pending
+npm run db:migrate:production -- --apply   # after a backup that you have restored once
+unset PRODUCTION_MIGRATION_URL
+```
+
+Do not store that address in a file or in Vercel.
 
 ## Tests
 
@@ -37,14 +67,16 @@ The browser tests cover saving, security headers, accessibility (axe, both theme
    strings into `.env`. Another Postgres (such as Supabase) works too.
 2. Push this folder to a GitHub repository and import it in Vercel (or run `npx vercel`).
 3. Add environment variables in Vercel:
-   - `DATABASE_URL` (pooled) and `DATABASE_URL_UNPOOLED` (direct, used for migrations)
+   - `DATABASE_URL` (pooled), for **Production only**
    - `APP_PASSWORD` (use a long one: the site is on the public internet)
    - `AUTH_SECRET` (`openssl rand -hex 32`)
    - optional: `APP_TIMEZONE`, `APP_CURRENCY`, `APP_NAME_GREETING`
 4. Set the Vercel function region next to the database (Singapore, `sin1`, for this Neon project).
-5. Deploy. The `vercel-build` script creates the tables and then builds.
+5. Keep "Automatically expose System Environment Variables" on. Without it, the build stops, because it cannot tell production from preview.
+6. Create the tables (see "Production migrations"), then deploy.
 
-Preview deployments use whatever `DATABASE_URL` you give them, so give them a separate database or none.
+Give previews no database, or a separate one with its host in `NON_PRODUCTION_DB_HOSTS` and the label `preview`. A preview build with
+any other database stops.
 
 ## Install on your phone
 
@@ -84,7 +116,7 @@ The app needs a connection; offline it shows a short notice and stores no planne
 | `app/(app)/` | one folder per tab |
 | `app/actions.ts` | all server actions |
 | `lib/resources.ts` | form fields for journal, goals, money and the other record types |
-| `db/schema.ts` | tables (after changes: `npm run db:generate`, then `npm run db:setup`) |
+| `db/schema.ts` | tables (after changes: `npm run db:generate`, then `npm run db:setup`; production: see "Databases") |
 | `proxy.ts` | redirects signed-out visitors to the login page and sets the content security policy |
 | `tests/` | `unit`, `db` (server actions) and `e2e` (browser) |
 | `scripts/make-icons.mjs` | placeholder icons (`npm run icons`) |

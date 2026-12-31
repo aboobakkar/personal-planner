@@ -1,0 +1,36 @@
+import { spawnSync } from "node:child_process";
+import { expect, it } from "vitest";
+
+// Nothing answers at this address, so a script that got as far as connecting would report a different error.
+const HOSTED = "postgres://u:s3cret@live.invalid/db";
+
+function run(script: string, args: string[], env: Record<string, string>) {
+  const { PATH, HOME } = process.env;
+  // Empty strings, so that a developer's own .env cannot fill the gaps.
+  const base = { DATABASE_URL: "", DATABASE_URL_UNPOOLED: "", NEON_BRANCH: "", NON_PRODUCTION_DB_HOSTS: "", PLANNER_TEST_DB: "", VERCEL: "", VERCEL_ENV: "", CI: "" };
+  const result = spawnSync("npx", ["tsx", `scripts/${script}.ts`, ...args], { env: { NODE_ENV: "test", PATH, HOME, ...base, ...env }, encoding: "utf8" });
+  const output = result.stdout + result.stderr;
+  expect(output).not.toContain("s3cret");
+  return { ok: result.status === 0, output };
+}
+
+it("setup refuses hosted databases it does not know, builds, and half-empty settings", () => {
+  expect(run("setup-db", [], { DATABASE_URL: HOSTED, DATABASE_URL_UNPOOLED: HOSTED })).toMatchObject({ ok: false, output: expect.stringContaining("not listed") });
+  expect(run("setup-db", [], { DATABASE_URL: HOSTED, VERCEL: "1", VERCEL_ENV: "production" })).toMatchObject({ ok: false, output: expect.stringContaining("Builds do not change") });
+  expect(run("setup-db", [], { DATABASE_URL_UNPOOLED: HOSTED })).toMatchObject({ ok: false, output: expect.stringContaining("Set both") });
+}, 30_000);
+
+it("the build check stops previews with an unknown database and unclear environments", () => {
+  const vercel = { VERCEL: "1", CI: "1", DATABASE_URL: HOSTED };
+  expect(run("check-db", ["--vercel"], { ...vercel, VERCEL_ENV: "preview" })).toMatchObject({ ok: false, output: expect.stringContaining("not listed") });
+  expect(run("check-db", ["--vercel"], { DATABASE_URL: HOSTED })).toMatchObject({ ok: false, output: expect.stringContaining("System Environment Variables") });
+  expect(run("check-db", ["--vercel"], { ...vercel, VERCEL_ENV: "production" })).toMatchObject({ ok: true });
+  expect(run("check-db", [], {})).toMatchObject({ ok: true, output: expect.stringContaining("embedded") });
+}, 30_000);
+
+it("production commands ignore the ordinary settings and builds", () => {
+  for (const [script, args] of [["migrate-production", ["--apply"]], ["label-db", ["production"]]] as const) {
+    expect(run(script, [...args], { DATABASE_URL: HOSTED })).toMatchObject({ ok: false, output: expect.stringContaining("PRODUCTION_MIGRATION_URL") });
+    expect(run(script, [...args], { PRODUCTION_MIGRATION_URL: HOSTED, CI: "1" })).toMatchObject({ ok: false, output: expect.stringContaining("never run in a build") });
+  }
+}, 30_000);
