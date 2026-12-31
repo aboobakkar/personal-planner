@@ -32,7 +32,6 @@ export const RESOURCES = {
       { name: "title", label: "Goal", type: "text", required: true, wide: true },
       { name: "area", label: "Area", type: "select", options: ["Career", "Health", "Money", "Learning", "Relationships", "Personal"] },
       { name: "targetDate", label: "Target date", type: "date" },
-      { name: "progress", label: "Progress (%)", type: "int", min: 0, max: 100, placeholder: "0" },
       notes,
     ],
   },

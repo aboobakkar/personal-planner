@@ -4,10 +4,12 @@ import { Pencil, Plus, Trash2 } from "lucide-react";
 import { useState, useTransition } from "react";
 import { deleteRecord } from "@/app/actions";
 import { formatDate, monthName } from "@/lib/dates";
+import type { Subtask } from "@/lib/goals";
 import { RESOURCES, type ResourceName, type Row } from "@/lib/resources";
+import { GoalProgress } from "./goal-progress";
 import { RecordForm } from "./record-form";
 
-type View = { title: string; chips?: unknown[]; body?: (string | null)[]; progress?: number; image?: string };
+type View = { title: string; chips?: unknown[]; body?: (string | null)[]; image?: string };
 
 const s = (value: unknown) => (value === null || value === undefined ? "" : String(value));
 const date = (value: unknown) => (value ? formatDate(s(value)) : "");
@@ -19,9 +21,8 @@ function view(resource: ResourceName, r: Row, currency: string): View {
     case "goals":
       return {
         title: s(r.title),
-        chips: [s(r.area), r.targetDate && `by ${date(r.targetDate)}`, Number(r.progress) === 100 && "Done 🎉"],
+        chips: [s(r.area), r.targetDate && `by ${date(r.targetDate)}`],
         body: [s(r.notes)],
-        progress: Number(r.progress),
       };
     case "content":
       return { title: s(r.title), chips: [s(r.status), s(r.platform), date(r.publishDate)], body: [s(r.notes)] };
@@ -58,7 +59,7 @@ function view(resource: ResourceName, r: Row, currency: string): View {
 
 const GRADIENTS = ["from-[#b9a3d0] to-[#efc2da]", "from-[#a3b48a] to-[#e3e6c4]", "from-[#8d915f] to-[#d5d3a8]", "from-[#e6b0d6] to-[#fadbd3]"];
 
-function Item({ resource, row, currency, tile }: { resource: ResourceName; row: Row; currency: string; tile: boolean }) {
+function Item({ resource, row, currency, tile, subtasks }: { resource: ResourceName; row: Row; currency: string; tile: boolean; subtasks: Subtask[] }) {
   const [editing, setEditing] = useState(false);
   const [pending, start] = useTransition();
   const v = view(resource, row, currency);
@@ -96,11 +97,6 @@ function Item({ resource, row, currency, tile }: { resource: ResourceName; row: 
               {line}
             </p>
           ))}
-          {v.progress !== undefined && (
-            <div className="mt-3 h-2 overflow-hidden rounded-full bg-moss/15 dark:bg-white/15" role="progressbar" aria-valuenow={v.progress} aria-valuemin={0} aria-valuemax={100}>
-              <div className="h-full rounded-full bg-moss-600 dark:bg-moss-300" style={{ width: `${v.progress}%` }} />
-            </div>
-          )}
         </div>
         <button type="button" className="icon-btn" aria-label={`Edit ${v.title}`} onClick={() => setEditing(true)}>
           <Pencil className="size-4" />
@@ -111,12 +107,14 @@ function Item({ resource, row, currency, tile }: { resource: ResourceName; row: 
           aria-label={`Delete ${v.title}`}
           disabled={pending}
           onClick={() => {
-            if (confirm(`Delete "${v.title}"?`)) start(() => deleteRecord(resource, row.id));
+            if (confirm(`Delete "${v.title}"${subtasks.length ? " and its sub-tasks" : ""}?`)) start(() => deleteRecord(resource, row.id));
           }}
         >
           <Trash2 className="size-4" />
         </button>
       </div>
+      {/* Below the row above, so the list gets the full card width on phones. */}
+      {resource === "goals" && <GoalProgress goalId={row.id} title={v.title} checkedOff={row.progress === 100} subtasks={subtasks} />}
     </li>
   );
 }
@@ -129,6 +127,7 @@ export function Records({
   layout = "list",
   empty,
   collapsible = true,
+  subtasks = [],
 }: {
   resource: ResourceName;
   rows: Row[];
@@ -137,6 +136,8 @@ export function Records({
   layout?: "list" | "tiles";
   empty: string;
   collapsible?: boolean;
+  /** Sub-tasks of all listed goals. */
+  subtasks?: Subtask[];
 }) {
   const [adding, setAdding] = useState(false);
   const { noun } = RESOURCES[resource];
@@ -163,7 +164,7 @@ export function Records({
       ) : (
         <ul className={tile ? "grid grid-cols-1 gap-3 sm:grid-cols-2 xl:grid-cols-3" : "space-y-3"}>
           {rows.map((row) => (
-            <Item key={row.id} resource={resource} row={row} currency={currency} tile={tile} />
+            <Item key={row.id} resource={resource} row={row} currency={currency} tile={tile} subtasks={subtasks.filter((t) => t.goalId === row.id)} />
           ))}
         </ul>
       )}

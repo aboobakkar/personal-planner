@@ -1,6 +1,6 @@
 import { addDays } from "./dates";
 
-export const POINTS = { task: 10, priority: 20, habit: 5, review: 50 } as const;
+export const POINTS = { task: 10, priority: 20, habit: 5, subtask: 5, review: 50 } as const;
 const LEVELS = ["Seedling", "Sprout", "Explorer", "Builder", "Trailblazer", "Summit"];
 
 export function level(points: number) {
